@@ -4,6 +4,13 @@
 
 ---
 
+## 2026-12-08
+
+### Fixed
+- **相依套件安全性更新**：minimatch 11.0.1 → 11.0.10（Dependabot #53）、cross-spawn 7.0.6 → 7.1.1（Dependabot #55 重大、#58、#59）、terser 5.51.2 → 5.51.3（Dependabot #57）。
+
+---
+
 ## 2026-10-22
 
 ### Added

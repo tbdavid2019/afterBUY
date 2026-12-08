@@ -54,6 +54,8 @@
   },
   "pnpm": {
     "overrides": {
+      "cross-spawn": "7.1.1",
+      "terser": "5.51.3",
       "minimatch": "11.0.10",
       "esbuild": "0.25.0",
       "deepmerge": "npm:@stackline/deepmerge@1.1.0"
