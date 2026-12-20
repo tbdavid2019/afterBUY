@@ -545,7 +545,7 @@ export async function dispatchScheduledNotifications(
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            from: env.EMAIL_FROM || '補貨日記 <notifications@create360.ai>',
+            from: env.EMAIL_FROM || '補貨日記 <notifications@vip.david888.com>',
             to: [u.email],
             subject: `【補貨日記 晨間提醒】您有 ${totalUrgent} 項耗材、備品或用量提醒`,
             html: `

@@ -12,7 +12,6 @@ All LLM agents interacting with After Buy must maintain pre-flight alignment usi
 - **Canonical OpenAPI 3.1 JSON**: `https://afterbuy.david888.com/api/v1/openapi.json`
 - **Canonical llms.txt**: `https://afterbuy.david888.com/llms.txt`
 - **Canonical Full Docs**: `https://afterbuy.david888.com/llms-full.txt`
-- **Backup / Secondary Mirror**: `https://afterbuy.create360.ai/`
 
 **Pre-flight Alignment Rule**: Because After Buy introduces continuous improvements to query parameters, preset catalogs, and inventory lifecycle rules, LLMs MUST fetch `/skill.md` or `/api/v1/openapi.json` upon session initialization.
 

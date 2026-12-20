@@ -8,7 +8,6 @@
 - Canonical Skill Specification: [https://afterbuy.david888.com/skill.md](https://afterbuy.david888.com/skill.md)
 - Canonical OpenAPI 3.1 Schema: [https://afterbuy.david888.com/api/v1/openapi.json](https://afterbuy.david888.com/api/v1/openapi.json)
 - Full System & API Documentation: [https://afterbuy.david888.com/llms-full.txt](https://afterbuy.david888.com/llms-full.txt)
-- Mirror / Backup Origin: [https://afterbuy.create360.ai/skill.md](https://afterbuy.create360.ai/skill.md)
 
 Always synchronize with these endpoints at conversation startup to align with the latest tracking modes, granular status filters (`out_of_stock`, `in_stock`, `needs_restock`, `due_today`, `quantity_depleted`), and backup spare deduction rules.
 

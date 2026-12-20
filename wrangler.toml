@@ -31,39 +31,8 @@ bucket_name = "afterbuy-r2-local"
 [vars]
 APP_NAME = "補貨日記 | After Buy"
 APP_ORIGIN = "http://localhost:5173"
-EMAIL_FROM = "補貨日記 <notifications@create360.ai>"
+EMAIL_FROM = "補貨日記 <notifications@vip.david888.com>"
 VAPID_PUBLIC_KEY = ""
-VAPID_SUBJECT = "mailto:support@afterbuy.app"
-
-# ------------------------------------------------
-# Environment: ai360 (Account ID: aa3bf2b79b8bbdbf05b4e289bd7c4d91)
-# ------------------------------------------------
-[env.ai360]
-name = "afterbuy"
-account_id = "aa3bf2b79b8bbdbf05b4e289bd7c4d91"
-routes = [
-  { pattern = "afterbuy.create360.ai", custom_domain = true }
-]
-
-[[env.ai360.d1_databases]]
-binding = "DB"
-database_name = "afterbuy-db"
-database_id = "c682ad96-a780-4428-b7db-b3807dc7e24e"
-migrations_dir = "drizzle/migrations"
-
-[[env.ai360.kv_namespaces]]
-binding = "KV"
-id = "074004070e69419f9f88b2f8dcc597ad"
-
-[[env.ai360.r2_buckets]]
-binding = "R2"
-bucket_name = "afterbuy-r2"
-
-[env.ai360.vars]
-APP_NAME = "補貨日記 | After Buy"
-APP_ORIGIN = "https://afterbuy.create360.ai"
-EMAIL_FROM = "補貨日記 <notifications@create360.ai>"
-VAPID_PUBLIC_KEY = "BJP-YovIwnpBJ7fyMTVN4HDQxYY1p9oVyyh9lggEEnRKmzFaaShRIguB5WT5_Ks5YJprRxPtXzslj7pj74qaGOA"
 VAPID_SUBJECT = "mailto:support@afterbuy.app"
 
 # ------------------------------------------------

@@ -174,9 +174,9 @@ DATABASE_URL=local.db
 
 ---
 
-## ☁️ Cloudflare 雙帳號部署架構（wrangler.toml）
+## ☁️ Cloudflare 部署架構（wrangler.toml）
 
-專案支援多帳號與多環境部署。根目錄的 `wrangler.toml` 已配置原生 Workers Static Assets，並針對兩大獨立 Cloudflare 帳戶（`ai360` 與 `david`）分別綁定專屬之 D1 資料庫、KV 快取與 R2 儲存桶：
+根目錄的 `wrangler.toml` 已配置原生 Workers Static Assets，針對 Cloudflare 帳戶 `david`（`afterbuy.david888.com`）綁定專屬之 D1 資料庫、KV 快取與 R2 儲存桶：
 
 ```toml
 name = "afterbuy"
@@ -190,18 +190,9 @@ directory = "./dist"
 not_found_handling = "single-page-application"
 
 [triggers]
-crons = ["0 0 * * *"]
+crons = ["0 * * * *"]
 
-# 帳號 1: ai360
-[env.ai360]
-name = "afterbuy"
-account_id = "aa3bf2b79b8bbdbf05b4e289bd7c4d91"
-[[env.ai360.d1_databases]]
-binding = "DB"
-database_name = "afterbuy-db"
-database_id = "c682ad96-a780-4428-b7db-b3807dc7e24e"
-
-# 帳號 2: david (DAVID江江江)
+# 正式環境: david (DAVID江江江)
 [env.david]
 name = "afterbuy"
 account_id = "379570860738dd1757ba7f67ef2bdffe"
@@ -213,7 +204,7 @@ database_id = "d86afa44-8870-44c7-b28d-fc88e1868d01"
 
 ---
 
-## 🚀 常用指令與雙帳號部署
+## 🚀 常用指令與部署
 
 ```bash
 # 1. 執行全系統真實端對端整合驗證 (E2E Verification)
@@ -228,13 +219,10 @@ pnpm dev
 # 4. 建置前端 PWA 生產環境 Bundle
 pnpm build
 
-# 5. 部署至指定帳號 (自動先建置前端再發布)
-pnpm deploy:ai360   # 部署至 ai360 帳號
-pnpm deploy:david   # 部署至 david 帳號
-pnpm deploy:all     # 同時部署至兩個帳號
+# 5. 部署至 david 正式環境 (自動先建置前端再發布)
+pnpm deploy:david
 
 # 6. 遠端 D1 資料庫遷移
-pnpm db:migrate:ai360
 pnpm db:migrate:david
 ```
 

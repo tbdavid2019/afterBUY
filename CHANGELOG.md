@@ -6,6 +6,12 @@
 
 ## 2026-12-20
 
+### Removed
+- **移除已停用之 `ai360` 環境配置**：
+  - 自 `wrangler.toml` 移除 `[env.ai360]`，預設 `EMAIL_FROM` 改為 `notifications@vip.david888.com`。
+  - 自 `package.json` 移除 `deploy:ai360` 與 `db:migrate:ai360`，`deploy:all` 僅保留 `david` 環境。
+  - 自 CORS／WebAuthn 白名單（`src/api/index.ts`、`src/api/routes/auth.ts`）、預設寄件人 fallback（`auth.ts`、`notifications.ts`）、`SettingsView.tsx`、`README.md`、`public/{llms.txt,llms-full.txt,skill.md}` 與 `src/api/docs/skillDoc.ts` 移除 `afterbuy.create360.ai` / `notifications@create360.ai` 參照。
+
 ### Added
 - **新增「汽機車保養」分類與常見汽機車維修範本**：
   - `ItemCategory` 與 `CATEGORIES` 新增 `vehicle`（汽機車保養），同步更新 `CategoryIcon`、`ItemModal`、`ItemBrandBadge` 與 OpenAPI `category` enum。

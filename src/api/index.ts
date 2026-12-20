@@ -17,7 +17,6 @@ const app = new Hono<HonoEnv>();
 app.use('*', logger());
 const TRUSTED_PROD_ORIGINS = new Set([
   'https://afterbuy.david888.com',
-  'https://afterbuy.create360.ai',
 ]);
 
 function isAllowedOrigin(origin: string, appOrigin?: string): boolean {

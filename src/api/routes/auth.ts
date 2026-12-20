@@ -24,7 +24,6 @@ export const authRouter = new Hono<HonoEnv>();
 
 const TRUSTED_WEBAUTHN_ORIGINS = new Set([
   'https://afterbuy.david888.com',
-  'https://afterbuy.create360.ai',
 ]);
 
 function isAllowedWebAuthnOrigin(origin: string, appOrigin?: string): boolean {
@@ -135,7 +134,7 @@ authRouter.post('/otp/send', async (c) => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          from: c.env.EMAIL_FROM || '補貨日記 <notifications@create360.ai>',
+          from: c.env.EMAIL_FROM || '補貨日記 <notifications@vip.david888.com>',
           to: [normalizedEmail],
           subject: `【補貨日記】您的登入驗證碼為 ${otp}`,
           html: `

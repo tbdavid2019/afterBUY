@@ -8,7 +8,6 @@ export const LLMS_TXT = `# 補貨日記 · After Buy
 - Canonical Skill Specification: [https://afterbuy.david888.com/skill.md](https://afterbuy.david888.com/skill.md)
 - Canonical OpenAPI 3.1 Schema: [https://afterbuy.david888.com/api/v1/openapi.json](https://afterbuy.david888.com/api/v1/openapi.json)
 - Full System & API Documentation: [https://afterbuy.david888.com/llms-full.txt](https://afterbuy.david888.com/llms-full.txt)
-- Mirror / Backup Origin: [https://afterbuy.create360.ai/skill.md](https://afterbuy.create360.ai/skill.md)
 
 Always synchronize with these endpoints at conversation startup to align with the latest tracking modes, granular status filters (\`out_of_stock\`, \`in_stock\`, \`needs_restock\`, \`due_today\`, \`quantity_depleted\`), and backup spare deduction rules.
 
@@ -44,7 +43,6 @@ All LLM agents interacting with After Buy must maintain pre-flight alignment usi
 - **Canonical OpenAPI 3.1 JSON**: \`https://afterbuy.david888.com/api/v1/openapi.json\`
 - **Canonical llms.txt**: \`https://afterbuy.david888.com/llms.txt\`
 - **Canonical Full Docs**: \`https://afterbuy.david888.com/llms-full.txt\`
-- **Backup / Secondary Mirror**: \`https://afterbuy.create360.ai/\`
 
 **Pre-flight Alignment Rule**: Because After Buy introduces continuous improvements to query parameters, preset catalogs, and inventory lifecycle rules, LLMs MUST fetch \`/skill.md\` or \`/api/v1/openapi.json\` upon session initialization.
 
@@ -165,7 +163,6 @@ Because afterBUY introduces continuous improvements to query parameters, preset 
 - **Canonical OpenAPI 3.1 Spec (Fixed URL)**: \`GET https://afterbuy.david888.com/api/v1/openapi.json\`
 - **Canonical llms.txt (Quick Reference)**: \`GET https://afterbuy.david888.com/llms.txt\`
 - **Canonical Full System Documentation**: \`GET https://afterbuy.david888.com/llms-full.txt\`
-- **Backup / Secondary Mirror**: \`https://afterbuy.create360.ai/skill.md\`
 
 Synchronizing with these canonical URLs guarantees alignment with the latest filter parameters (e.g. \`status=out_of_stock\`, \`in_stock\`, \`needs_restock\`, \`due_today\`, \`quantity_depleted\`), custom due day windows (\`dueWithinDays\`), and dual-inventory deduction rules.
 
@@ -179,7 +176,7 @@ Synchronizing with these canonical URLs guarantees alignment with the latest fil
   Content-Type: application/json
   \`\`\`
 - **Base URLs**:
-  - Production: \`https://afterbuy.david888.com/api/v1\` or \`https://afterbuy.create360.ai/api/v1\`
+  - Production: \`https://afterbuy.david888.com/api/v1\`
   - Local Dev: \`http://localhost:5173/api/v1\`
 - **Timezone Standard**: All dates use \`YYYY-MM-DD\` formatted in the \`Asia/Taipei\` business timezone.
 - **Language & Localization**:

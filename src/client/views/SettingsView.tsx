@@ -119,7 +119,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 在與使用者進行耗材會話或執行任何操作前，請先調用 GET 讀取最新規範對齊能力：
 - 主規範: ${origin}/skill.md (完整技能規範與搜尋表)
 - OpenAPI: ${origin}/api/v1/openapi.json (OpenAPI 3.1 規格)
-- 備援鏡像: https://afterbuy.create360.ai/skill.md
 
 # API 設定
 - Base URL: ${origin}/api/v1
