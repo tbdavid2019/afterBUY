@@ -15,6 +15,7 @@ import {
   normalizeActiveUnitsPayload,
   runAtomicBatch,
 } from '../src/api/services/itemsService.ts';
+import { CATEGORIES, ITEM_PRESETS } from '../src/shared/presets.ts';
 
 describe('Security, Date & Service Audit Fixes', () => {
   it('fails closed when SESSION_SECRET is missing', async () => {
@@ -110,5 +111,37 @@ describe('Security, Date & Service Audit Fixes', () => {
     const stmt2 = { run: () => calls.push('stmt2') };
     await runAtomicBatch(fakeDb, [stmt1, stmt2]);
     assert.deepEqual(calls, ['begin', 'stmt1', 'stmt2', 'commit']);
+  });
+
+  it('includes vehicle maintenance and dry-cell battery placement presets', () => {
+    assert.equal(CATEGORIES.vehicle.label, '汽機車保養');
+    const ids = new Set(ITEM_PRESETS.map((p) => p.id));
+    for (const expectedId of [
+      'motorcycle-oil',
+      'motorcycle-gear-oil',
+      'motorcycle-tire',
+      'motorcycle-battery',
+      'motorcycle-air-filter',
+      'motorcycle-brake-pad',
+      'car-oil',
+      'car-tire',
+      'car-battery',
+      'car-wiper',
+      'car-cabin-filter',
+      'car-brake-fluid',
+      'battery-wall-clock',
+      'battery-remote-control',
+      'battery-smart-lock',
+      'battery-wireless-mouse',
+      'battery-coin-cell',
+    ]) {
+      assert.equal(ids.has(expectedId), true, `Missing preset ${expectedId}`);
+    }
+    const clock = ITEM_PRESETS.find((p) => p.id === 'battery-wall-clock');
+    assert.equal(clock?.defaultActiveUnits, 2);
+    const remote = ITEM_PRESETS.find((p) => p.id === 'battery-remote-control');
+    assert.equal(remote?.defaultActiveUnits, 3);
+    const carTire = ITEM_PRESETS.find((p) => p.id === 'car-tire');
+    assert.equal(carTire?.category, 'vehicle');
   });
 });

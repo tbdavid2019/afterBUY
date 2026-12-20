@@ -7,6 +7,7 @@ import {
   Tv,
   Laptop,
   Shirt,
+  Car,
   Package,
   LucideProps,
 } from 'lucide-react';
@@ -32,6 +33,8 @@ export const CategoryIcon: React.FC<CategoryIconProps> = ({ category, ...props }
       return <Laptop {...props} />;
     case 'clothing':
       return <Shirt {...props} />;
+    case 'vehicle':
+      return <Car {...props} />;
     case 'general':
     default:
       return <Package {...props} />;

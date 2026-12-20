@@ -34,6 +34,7 @@ const PRESET_CATEGORIES = [
   { id: 'skincare', label: '美妝保養' },
   { id: 'appliances', label: '家電家居' },
   { id: 'clothing', label: '貼身穿戴' },
+  { id: 'vehicle', label: '汽機車保養' },
   { id: 'electronics', label: '3C 數位' },
   { id: 'general', label: '其他生活' },
 ];

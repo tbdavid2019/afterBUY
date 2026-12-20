@@ -1,6 +1,6 @@
 export type TrackingMode = 'cycle' | 'pao' | 'expiry' | 'warranty' | 'quantity';
 export type HealthStatus = 'healthy' | 'due_soon' | 'overdue' | 'out_of_stock' | 'snoozed' | 'stored';
-export type ItemCategory = 'bathroom' | 'kitchen' | 'skincare' | 'medicine' | 'appliances' | 'electronics' | 'clothing' | 'general';
+export type ItemCategory = 'bathroom' | 'kitchen' | 'skincare' | 'medicine' | 'appliances' | 'electronics' | 'clothing' | 'vehicle' | 'general';
 
 export type StockRole = 'owner' | 'admin' | 'member' | 'viewer';
 

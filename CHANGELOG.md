@@ -6,6 +6,14 @@
 
 ## 2026-12-20
 
+### Added
+- **新增「汽機車保養」分類與常見汽機車維修範本**：
+  - `ItemCategory` 與 `CATEGORIES` 新增 `vehicle`（汽機車保養），同步更新 `CategoryIcon`、`ItemModal`、`ItemBrandBadge` 與 OpenAPI `category` enum。
+  - 新增機車保養範本：齒輪油（2000km）、輪胎（前/後輪多處追蹤）、電瓶、空氣濾網、煞車皮／來令片檢查；並將既有「機車機油更換」歸類至 `vehicle`。
+  - 新增汽車保養範本：機油（5000~10000km）、輪胎更換／調胎、電瓶、雨刷片、冷氣濾網、煞車油。
+- **新增乾電池裝置放入追蹤範本**：
+  - 新增「乾電池 - 掛鐘／時鐘」（客廳掛鐘、房間時鐘）、「乾電池 - 遙控器」（電視／冷氣／電扇遙控器）、「乾電池 - 電子門鎖」、「乾電池 - 無線滑鼠／鍵盤」與「鈕扣電池 (CR2032)」，預設支援多裝置位置獨立追蹤防漏液。
+
 ### Security
 - **認證與密鑰 fail-closed 加固**：移除 `SESSION_SECRET` 與 `CRON_SECRET` 之硬編碼預設 fallback；`POST /api/auth/otp/send` 與 `/otp/verify` 改為在缺少 `KV` 或 `SESSION_SECRET` 時回傳 `503`（杜絕 OTP 驗證繞過），OTP 雜湊升級為 HMAC-SHA256 並加入 5 次錯誤鎖定，Resend 失敗回傳 `502` 且不扣除每日配額。
 - **WebAuthn 與 CORS 白名單收斂**：`getRPInfo` 改用嚴格 allowlist 驗證 `origin` 與 `rpID`；`src/api/index.ts` 移除寬鬆 `endsWith`/`includes` 網域比對，僅允許設定之 `APP_ORIGIN`、受信任正式網域與本機 HTTP 來源。

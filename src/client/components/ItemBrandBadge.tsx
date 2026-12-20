@@ -9,6 +9,8 @@ import {
   Scissors,
   Wind,
   Wrench,
+  Car,
+  BatteryCharging,
   Package,
   Layers,
   ShieldCheck,
@@ -179,8 +181,11 @@ export const ItemBrandBadge: React.FC<ItemBrandBadgeProps> = ({
     );
   }
 
-  // B. 濾芯 / 淨水 / 水壺
-  if (lowerName.includes('濾芯') || lowerName.includes('淨水') || lowerName.includes('濾水') || lowerName.includes('brita') || lowerName.includes('濾網')) {
+  // B. 濾芯 / 淨水 / 水壺 (exclude vehicle air/cabin filters)
+  if (
+    category !== 'vehicle' &&
+    (lowerName.includes('濾芯') || lowerName.includes('淨水') || lowerName.includes('濾水') || lowerName.includes('brita') || lowerName.includes('濾網'))
+  ) {
     return (
       <div className={`relative bg-gradient-to-br from-blue-500 to-indigo-600 text-white border border-blue-400/30 shadow-xs flex items-center justify-center shrink-0 ${sizeClasses} ${className}`}>
         <Droplet className={`${iconClass} fill-white/30 stroke-[2]`} />
@@ -224,8 +229,11 @@ export const ItemBrandBadge: React.FC<ItemBrandBadgeProps> = ({
     );
   }
 
-  // G. 冷氣 / 空調 / 清淨機 / 風扇
-  if (lowerName.includes('冷氣') || lowerName.includes('空調') || lowerName.includes('清淨機') || lowerName.includes('除濕')) {
+  // G. 冷氣 / 空調 / 清淨機 / 風扇 (exclude vehicle cabin filters)
+  if (
+    category !== 'vehicle' &&
+    (lowerName.includes('冷氣') || lowerName.includes('空調') || lowerName.includes('清淨機') || lowerName.includes('除濕'))
+  ) {
     return (
       <div className={`relative bg-gradient-to-br from-sky-400 to-blue-500 text-white border border-sky-300/30 shadow-xs flex items-center justify-center shrink-0 ${sizeClasses} ${className}`}>
         <Wind className={`${iconClass} stroke-[2.2]`} />
@@ -242,11 +250,31 @@ export const ItemBrandBadge: React.FC<ItemBrandBadgeProps> = ({
     );
   }
 
-  // I. 車輛 / 機油 / 保養
-  if (lowerName.includes('機油') || lowerName.includes('輪胎') || lowerName.includes('汽車') || lowerName.includes('機車')) {
+  // H2. 電瓶 / 乾電池 / 鈕扣電池
+  if (lowerName.includes('電瓶') || lowerName.includes('乾電池') || lowerName.includes('電池') || lowerName.includes('鈕扣') || lowerName.includes('cr2032')) {
+    return (
+      <div className={`relative bg-gradient-to-br from-emerald-600 to-teal-700 text-white border border-emerald-500/30 shadow-xs flex items-center justify-center shrink-0 ${sizeClasses} ${className}`}>
+        <BatteryCharging className={`${iconClass} stroke-[2]`} />
+      </div>
+    );
+  }
+
+  // I. 車輛 / 機油 / 齒輪油 / 輪胎 / 煞車 / 雨刷 / 保養
+  if (
+    category === 'vehicle' ||
+    lowerName.includes('機油') ||
+    lowerName.includes('齒輪油') ||
+    lowerName.includes('輪胎') ||
+    lowerName.includes('煞車') ||
+    lowerName.includes('來令片') ||
+    lowerName.includes('雨刷') ||
+    lowerName.includes('汽車') ||
+    lowerName.includes('機車')
+  ) {
+    const isCar = lowerName.includes('汽車') || lowerName.includes('雨刷') || lowerName.includes('冷氣濾網');
     return (
       <div className={`relative bg-gradient-to-br from-red-600 to-rose-700 text-white border border-red-500/30 shadow-xs flex items-center justify-center shrink-0 ${sizeClasses} ${className}`}>
-        <Wrench className={`${iconClass} stroke-[2]`} />
+        {isCar ? <Car className={`${iconClass} stroke-[2]`} /> : <Wrench className={`${iconClass} stroke-[2]`} />}
       </div>
     );
   }

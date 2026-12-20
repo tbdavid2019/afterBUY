@@ -82,7 +82,7 @@ agentApiRouter.get('/openapi.json', (c) => {
             name: { type: 'string', example: 'Oral-B 電動牙刷刷頭' },
             category: {
               type: 'string',
-              enum: ['bathroom', 'kitchen', 'medicine', 'skincare', 'appliances', 'clothing', 'electronics', 'general'],
+              enum: ['bathroom', 'kitchen', 'medicine', 'skincare', 'appliances', 'clothing', 'electronics', 'vehicle', 'general'],
             },
             trackingMode: {
               type: 'string',
@@ -168,7 +168,7 @@ agentApiRouter.get('/openapi.json', (c) => {
               name: 'category',
               in: 'query',
               schema: { type: 'string' },
-              description: 'Filter by item category (bathroom, kitchen, medicine, skincare, appliances, clothing, electronics, general)',
+              description: 'Filter by item category (bathroom, kitchen, medicine, skincare, appliances, clothing, electronics, vehicle, general)',
             },
             {
               name: 'trackingMode',
@@ -297,7 +297,7 @@ agentApiRouter.get('/openapi.json', (c) => {
                     name: { type: 'string', description: 'Consumable item name (required if no presetId)' },
                     category: {
                       type: 'string',
-                      enum: ['bathroom', 'kitchen', 'medicine', 'skincare', 'appliances', 'clothing', 'electronics', 'general'],
+                      enum: ['bathroom', 'kitchen', 'medicine', 'skincare', 'appliances', 'clothing', 'electronics', 'vehicle', 'general'],
                     },
                     trackingMode: {
                       type: 'string',
