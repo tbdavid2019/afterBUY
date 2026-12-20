@@ -20,14 +20,25 @@ async function runE2EVerification() {
   db.exec('PRAGMA foreign_keys = ON;');
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table';").all() as Array<{ name: string }>;
   const tableNames = tables.map(t => t.name);
-  const requiredTables = ['users', 'items', 'passkey_credentials', 'item_history', 'notification_settings', 'push_subscriptions'];
+  const requiredTables = [
+    'users',
+    'items',
+    'passkey_credentials',
+    'item_history',
+    'notification_settings',
+    'push_subscriptions',
+    'stocks',
+    'stock_members',
+    'stock_invites',
+    'api_keys',
+  ];
   
   for (const table of requiredTables) {
     if (!tableNames.includes(table)) {
       throw new Error(`❌ 資料表 ${table} 遺失！`);
     }
   }
-  console.log('✅ 2. 本地資料庫 (local.db) 檢核成功：6 大關聯資料表均已正確建立！');
+  console.log(`✅ 2. 本地資料庫 (local.db) 檢核成功：${requiredTables.length} 大關聯資料表均已正確建立！`);
 
   // 3. 測試用戶註冊與 Session (清理前次測試資料)
   const testEmail = 'demo_user@afterbuy.app';
@@ -70,7 +81,7 @@ async function runE2EVerification() {
     trackingMode: 'cycle',
     cycleDays: testCycleDays,
     backupStock: 2,
-  }, new Date('2026-03-02T00:00:00'));
+  }, new Date('2026-03-01T16:00:00Z')); // 2026-03-02 00:00:00 Asia/Taipei
 
   console.log(`✅ 4. 物品生命週期計算檢核成功：[${testItemName}] 下次更換日 = ${status.nextDueDate}，健康度 = ${status.healthStatus} (${status.percentageRemaining}%)`);
 

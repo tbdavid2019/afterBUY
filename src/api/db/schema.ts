@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, real, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
@@ -18,7 +18,9 @@ export const passkeyCredentials = sqliteTable('passkey_credentials', {
   transports: text('transports'), // JSON string array
   createdAt: text('created_at').notNull(),
   lastUsedAt: text('last_used_at'),
-});
+}, (table) => [
+  index('idx_passkey_credentials_user').on(table.userId),
+]);
 
 export const stocks = sqliteTable('stocks', {
   id: text('id').primaryKey(),
@@ -39,7 +41,10 @@ export const stockMembers = sqliteTable('stock_members', {
   role: text('role').notNull().default('member'), // owner | admin | member | viewer
   nickname: text('nickname'),
   createdAt: text('created_at').notNull(),
-});
+}, (table) => [
+  index('idx_stock_members_user').on(table.userId),
+  uniqueIndex('idx_stock_members_stock_user').on(table.stockId, table.userId),
+]);
 
 export const stockInvites = sqliteTable('stock_invites', {
   id: text('id').primaryKey(),
@@ -60,14 +65,14 @@ export const items = sqliteTable('items', {
   createdByUserId: text('created_by_user_id').references(() => users.id),
   name: text('name').notNull(),
   category: text('category').notNull().default('general'), // bathroom, kitchen, skincare, medicine, appliances, electronics, clothing, general
-  trackingMode: text('tracking_mode').notNull().default('cycle'), // cycle, pao, expiry, warranty
+  trackingMode: text('tracking_mode').notNull().default('cycle'), // cycle, pao, expiry, warranty, quantity
   cycleDays: integer('cycle_days'), // e.g. 90
   startDate: text('start_date').notNull(), // YYYY-MM-DD
   paoMonths: integer('pao_months'), // e.g. 6 or 12
   expiryDate: text('expiry_date'), // YYYY-MM-DD
   warrantyDate: text('warranty_date'), // YYYY-MM-DD
-  initialQuantity: integer('initial_quantity'), // Total units in package/bottle (e.g. 60)
-  currentQuantity: integer('current_quantity'), // Remaining units
+  initialQuantity: real('initial_quantity'), // Total units in package/bottle (e.g. 60 or 1.5)
+  currentQuantity: real('current_quantity'), // Remaining units (supports decimals)
   dailyUsage: real('daily_usage'), // Units consumed per day (e.g. 2 or 0.5)
   quantityUnit: text('quantity_unit'), // Unit: 顆, 錠, 包, 個, 片, 入, 抽, 次
   activeUnits: integer('active_units').notNull().default(1), // In-use units concurrently opened (e.g. 3 bottles in 3 bathrooms, 5 tissue packs)
@@ -86,7 +91,10 @@ export const items = sqliteTable('items', {
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
   quantityUpdatedAt: text('quantity_updated_at'),
-});
+}, (table) => [
+  index('idx_items_stock_deleted').on(table.stockId, table.deletedAt),
+  index('idx_items_user_deleted').on(table.userId, table.deletedAt),
+]);
 
 export const itemHistory = sqliteTable('item_history', {
   id: text('id').primaryKey(),
@@ -97,7 +105,9 @@ export const itemHistory = sqliteTable('item_history', {
   previousStartDate: text('previous_start_date').notNull(),
   stockAfterReplace: integer('stock_after_replace').notNull(),
   notes: text('notes'),
-});
+}, (table) => [
+  index('idx_item_history_item_replaced').on(table.itemId, table.replacedAt),
+]);
 
 export const pushSubscriptions = sqliteTable('push_subscriptions', {
   id: text('id').primaryKey(),
@@ -106,7 +116,9 @@ export const pushSubscriptions = sqliteTable('push_subscriptions', {
   p256dh: text('p256dh').notNull(),
   auth: text('auth').notNull(),
   createdAt: text('created_at').notNull(),
-});
+}, (table) => [
+  index('idx_push_subscriptions_user').on(table.userId),
+]);
 
 export const notificationSettings = sqliteTable('notification_settings', {
   userId: text('user_id').primaryKey().references(() => users.id),
@@ -133,7 +145,9 @@ export const apiKeys = sqliteTable('api_keys', {
   createdAt: text('created_at').notNull(),
   lastUsedAt: text('last_used_at'),
   revokedAt: text('revoked_at'),
-});
+}, (table) => [
+  index('idx_api_keys_user').on(table.userId),
+]);
 
 export type User = typeof users.$inferSelect;
 export type PasskeyCredential = typeof passkeyCredentials.$inferSelect;

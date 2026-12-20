@@ -1,74 +1,26 @@
 import { Hono } from 'hono';
-import { eq, and, isNull, desc, inArray } from 'drizzle-orm';
+import { eq, and, isNull, desc } from 'drizzle-orm';
 import { HonoEnv } from '../types.ts';
 import { requireAuth } from '../middleware/auth.ts';
-import { getDb, items, itemHistory, stocks, stockMembers, users } from '../db/index.ts';
-import { computeItemStatus, computeActiveUnitsStatus } from '../../shared/lifecycle.ts';
-import { ItemCategory, TrackingMode, HealthStatus, StockRole, ActiveUnitInstance } from '../../shared/types.ts';
+import { getDb, items, itemHistory, stockMembers, users } from '../db/index.ts';
+import { computeItemStatus } from '../../shared/lifecycle.ts';
+import { ItemCategory, TrackingMode, HealthStatus, ActiveUnitInstance } from '../../shared/types.ts';
 import { ensureUserDefaultStock } from './stocks.ts';
-import { addBusinessDays, businessDate } from '../../shared/date.ts';
-import { hashString } from '../utils/auth.ts';
+import { addBusinessDays, businessDate, isValidBusinessDate } from '../../shared/date.ts';
+import { hashString, isSafeImageUrl } from '../utils/auth.ts';
+import {
+  MAX_BATCH_ITEMS,
+  applyUnitReplacement,
+  checkItemAccessStrict,
+  computeEnrichedItem,
+  getAccessibleItemsForUser,
+  getAccessibleStocksForUser,
+  normalizeActiveUnitsPayload,
+} from '../services/itemsService.ts';
 
 export const itemsRouter = new Hono<HonoEnv>();
 
 itemsRouter.use('*', requireAuth);
-
-/**
- * Access control helper for a single item
- */
-async function checkItemAccess(
-  db: any,
-  itemId: string,
-  userId: string,
-  requiredAction: 'view' | 'edit' | 'delete' = 'view'
-): Promise<{ item: any; role: StockRole } | false | null> {
-  const item = await db
-    .select()
-    .from(items)
-    .where(and(eq(items.id, itemId), isNull(items.deletedAt)))
-    .get();
-
-  if (!item) return null; // 404
-
-  // If item has no stockId assigned, allow original owner
-  if (!item.stockId) {
-    if (item.userId === userId) {
-      return { item, role: 'owner' };
-    }
-    return false; // 403
-  }
-
-  // Check user's membership in the item's Stock space
-  const member = await db
-    .select()
-    .from(stockMembers)
-    .where(and(eq(stockMembers.stockId, item.stockId), eq(stockMembers.userId, userId)))
-    .get();
-
-  if (!member) {
-    // Creator fallback
-    if (item.userId === userId || item.createdByUserId === userId) {
-      return { item, role: 'owner' };
-    }
-    return false; // 403
-  }
-
-  const role = member.role as StockRole;
-
-  if (requiredAction === 'edit') {
-    if (role === 'viewer') return false;
-  } else if (requiredAction === 'delete') {
-    if (role === 'viewer') return false;
-    if (role === 'member') {
-      // Members can only delete items they created
-      if (item.createdByUserId !== userId && item.userId !== userId) {
-        return false;
-      }
-    }
-  }
-
-  return { item, role };
-}
 
 // 1. List all active items with computed status (Supports ?stockId=... and "all")
 itemsRouter.get('/', async (c) => {
@@ -78,125 +30,20 @@ itemsRouter.get('/', async (c) => {
 
   await ensureUserDefaultStock(db, user);
 
-  // Fetch all stocks user has membership in
-  const myMemberships = await (db as any)
-    .select({
-      stockId: stockMembers.stockId,
-      role: stockMembers.role,
-      stockName: stocks.name,
-      stockIcon: stocks.icon,
-    })
-    .from(stockMembers)
-    .innerJoin(stocks, eq(stockMembers.stockId, stocks.id))
-    .where(and(eq(stockMembers.userId, user.id), isNull(stocks.deletedAt)))
-    .all();
+  const { stockIds: accessibleStockIds, stockMetaMap } = await getAccessibleStocksForUser(db, user.id);
 
-  const accessibleStockIds: string[] = myMemberships.map((m: any) => m.stockId);
-  const stockMetaMap = new Map<string, { name: string; icon: string; role: StockRole }>();
-  myMemberships.forEach((m: any) =>
-    stockMetaMap.set(m.stockId, { name: m.stockName, icon: m.stockIcon, role: m.role as StockRole })
-  );
-
-  let rawItems: any[] = [];
-
-  if (requestedStockId && requestedStockId !== 'all') {
-    // Specific stock requested
-    if (!accessibleStockIds.includes(requestedStockId)) {
-      return c.json({ error: '您無權訪問此 Stock' }, 403);
-    }
-    rawItems = await db
-      .select()
-      .from(items)
-      .where(and(eq(items.stockId, requestedStockId), isNull(items.deletedAt)))
-      .all();
-  } else {
-    // All Stocks aggregate view
-    const allActiveItems = await db
-      .select()
-      .from(items)
-      .where(isNull(items.deletedAt))
-      .all();
-
-    rawItems = allActiveItems.filter((it) => {
-      if (it.stockId && accessibleStockIds.includes(it.stockId)) return true;
-      if (it.userId === user.id) return true;
-      return false;
-    });
+  if (requestedStockId && requestedStockId !== 'all' && !accessibleStockIds.includes(requestedStockId)) {
+    return c.json({ error: '您無權訪問此倉庫' }, 403);
   }
 
-  const now = new Date();
-  const computedItems = rawItems.map((item) => {
-    let parsedActiveUnitsData: ActiveUnitInstance[] | null = null;
-    if (item.activeUnitsData) {
-      try {
-        parsedActiveUnitsData = typeof item.activeUnitsData === 'string' ? JSON.parse(item.activeUnitsData) : item.activeUnitsData;
-      } catch {
-        parsedActiveUnitsData = null;
-      }
-    }
-
-    if (parsedActiveUnitsData && parsedActiveUnitsData.length > 0) {
-      parsedActiveUnitsData = computeActiveUnitsStatus(
-        {
-          startDate: item.startDate,
-          trackingMode: item.trackingMode as TrackingMode,
-          cycleDays: item.cycleDays,
-          paoMonths: item.paoMonths,
-          expiryDate: item.expiryDate,
-          warrantyDate: item.warrantyDate,
-          initialQuantity: item.initialQuantity,
-          currentQuantity: item.currentQuantity,
-          dailyUsage: item.dailyUsage,
-          quantityUnit: item.quantityUnit,
-          backupStock: item.backupStock,
-          minStockAlert: item.minStockAlert,
-          isStored: Boolean(item.isStored),
-          snoozeUntil: item.snoozeUntil,
-          activeUnitsData: parsedActiveUnitsData,
-          updatedAt: item.updatedAt,
-          quantityUpdatedAt: item.quantityUpdatedAt,
-        },
-        now
-      );
-    }
-
-    const status = computeItemStatus(
-      {
-        startDate: item.startDate,
-        trackingMode: item.trackingMode as TrackingMode,
-        cycleDays: item.cycleDays,
-        paoMonths: item.paoMonths,
-        expiryDate: item.expiryDate,
-        warrantyDate: item.warrantyDate,
-        initialQuantity: item.initialQuantity,
-        currentQuantity: item.currentQuantity,
-        dailyUsage: item.dailyUsage,
-        quantityUnit: item.quantityUnit,
-        activeUnits: item.activeUnits,
-        activeUnitsData: parsedActiveUnitsData,
-        backupStock: item.backupStock,
-        minStockAlert: item.minStockAlert,
-        isStored: Boolean(item.isStored),
-        snoozeUntil: item.snoozeUntil,
-        updatedAt: item.updatedAt,
-        quantityUpdatedAt: item.quantityUpdatedAt,
-      },
-      now
-    );
-
-    const meta = item.stockId ? stockMetaMap.get(item.stockId) : null;
-
-    return {
-      ...item,
-      stockName: meta?.name || '甜蜜的家',
-      stockIcon: meta?.icon || '🏠',
-      category: item.category as ItemCategory,
-      trackingMode: item.trackingMode as TrackingMode,
-      activeUnitsData: parsedActiveUnitsData,
-      isStored: Boolean(item.isStored),
-      ...status,
-    };
+  const rawItems = await getAccessibleItemsForUser(db, user.id, accessibleStockIds, {
+    stockId: requestedStockId && requestedStockId !== 'all' ? requestedStockId : undefined,
   });
+
+  const now = new Date();
+  const computedItems = rawItems.map((item) =>
+    computeEnrichedItem(item, now, item.stockId ? stockMetaMap.get(item.stockId) : undefined)
+  );
 
   // Sort by urgency: overdue -> due_soon -> snoozed -> healthy -> stored
   const urgencyWeight: Record<HealthStatus, number> = {
@@ -246,6 +93,7 @@ itemsRouter.post('/', async (c) => {
     snoozeUntil?: string;
     notes?: string;
     imageUrl?: string;
+    quantityUpdatedAt?: string | null;
   }>();
 
   if (!body.name || !body.name.trim()) {
@@ -254,12 +102,26 @@ itemsRouter.post('/', async (c) => {
   if (body.guestSourceId !== undefined && (typeof body.guestSourceId !== 'string' || !/^guest-[a-zA-Z0-9-]{1,120}$/.test(body.guestSourceId))) {
     return c.json({ error: '試用物品來源識別碼無效' }, 400);
   }
+  if (body.imageUrl !== undefined && !isSafeImageUrl(body.imageUrl)) {
+    return c.json({ error: '圖片連結格式不合法' }, 400);
+  }
+
+  const todayStr = businessDate();
+  if (body.startDate !== undefined && body.startDate !== '' && !isValidBusinessDate(body.startDate)) {
+    return c.json({ error: '啟用日期格式必須為 YYYY-MM-DD' }, 400);
+  }
+  if (body.expiryDate && !isValidBusinessDate(body.expiryDate)) {
+    return c.json({ error: '有效期限格式必須為 YYYY-MM-DD' }, 400);
+  }
+  if (body.warrantyDate && !isValidBusinessDate(body.warrantyDate)) {
+    return c.json({ error: '保固期限格式必須為 YYYY-MM-DD' }, 400);
+  }
+  if (body.snoozeUntil && !isValidBusinessDate(body.snoozeUntil)) {
+    return c.json({ error: '延後提醒日期格式必須為 YYYY-MM-DD' }, 400);
+  }
 
   const db = getDb(c.env.DB);
   const nowIso = new Date().toISOString();
-  const todayStr = businessDate();
-  // Stable per account and source item, so a lost response or page reload
-  // cannot create a second copy. The primary key also handles concurrent tabs.
   const itemId = body.guestSourceId
     ? `guest-import-${await hashString(JSON.stringify([user.id, body.guestSourceId]), 'afterbuy-guest-import')}`
     : crypto.randomUUID();
@@ -277,7 +139,7 @@ itemsRouter.post('/', async (c) => {
     .get();
 
   if (!member || member.role === 'viewer') {
-    return c.json({ error: '您無權在此 Stock 新增物品' }, 403);
+    return c.json({ error: '您無權在此倉庫新增物品' }, 403);
   }
 
   const isQuantityMode = body.trackingMode === 'quantity';
@@ -287,45 +149,11 @@ itemsRouter.post('/', async (c) => {
     ? (body.currentQuantity !== undefined && body.currentQuantity !== null ? Math.max(0, body.currentQuantity) : null)
     : null;
 
-  const MAX_ACTIVE_UNITS = 30;
-  let activeUnitsCount = body.activeUnits ? Math.min(MAX_ACTIVE_UNITS, Math.max(1, Math.floor(Number(body.activeUnits) || 1))) : 1;
-  let finalActiveUnitsDataStr: string | null = null;
-  let computedStartDate = body.startDate || todayStr;
-
-  if (body.activeUnitsData) {
-    let parsed: any[] = [];
-    try {
-      parsed = typeof body.activeUnitsData === 'string' ? JSON.parse(body.activeUnitsData) : body.activeUnitsData;
-    } catch {
-      parsed = [];
-    }
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      const bounded = parsed.slice(0, MAX_ACTIVE_UNITS);
-      activeUnitsCount = bounded.length;
-      finalActiveUnitsDataStr = JSON.stringify(
-        bounded.map((u, i) => ({
-          id: u.id || `u-${crypto.randomUUID().slice(0, 8)}`,
-          label: typeof u.label === 'string' && u.label.trim() ? u.label.trim() : `位置 ${i + 1}`,
-          startDate: typeof u.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(u.startDate) ? u.startDate : todayStr,
-        }))
-      );
-      const validDates = bounded
-        .map((u) => u.startDate)
-        .filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))
-        .sort();
-      if (validDates.length > 0) {
-        computedStartDate = validDates[0];
-      }
-    }
-  } else if (activeUnitsCount > 1) {
-    const defaultLabels = ['位置 1', '位置 2', '位置 3', '位置 4', '位置 5', '位置 6', '位置 7', '位置 8'];
-    const generated = Array.from({ length: activeUnitsCount }, (_, i) => ({
-      id: `u-${crypto.randomUUID().slice(0, 8)}`,
-      label: defaultLabels[i] || `位置 ${i + 1}`,
-      startDate: computedStartDate,
-    }));
-    finalActiveUnitsDataStr = JSON.stringify(generated);
-  }
+  const normalizedUnits = normalizeActiveUnitsPayload(
+    body.activeUnitsData,
+    body.startDate || todayStr,
+    body.activeUnits
+  );
 
   const newItem = {
     id: itemId,
@@ -335,25 +163,29 @@ itemsRouter.post('/', async (c) => {
     name: body.name.trim(),
     category: body.category || 'general',
     trackingMode: body.trackingMode || 'cycle',
-    cycleDays: body.cycleDays ?? (
-      body.trackingMode === 'cycle'
-        ? 90
-        : isQuantityMode && initialQty && dailyRate
-          ? Math.ceil(initialQty / dailyRate)
-          : null
-    ),
-    startDate: computedStartDate,
-    paoMonths: body.paoMonths ?? (body.trackingMode === 'pao' ? 6 : null),
+    cycleDays: body.cycleDays !== undefined && body.cycleDays !== null
+      ? Math.max(1, Math.floor(Number(body.cycleDays) || 1))
+      : (
+          body.trackingMode === 'cycle'
+            ? 90
+            : isQuantityMode && initialQty && dailyRate
+              ? Math.ceil(initialQty / dailyRate)
+              : null
+        ),
+    startDate: normalizedUnits.earliestStartDate,
+    paoMonths: body.paoMonths !== undefined && body.paoMonths !== null
+      ? Math.max(1, Math.floor(Number(body.paoMonths) || 1))
+      : (body.trackingMode === 'pao' ? 6 : null),
     expiryDate: body.expiryDate || null,
     warrantyDate: body.warrantyDate || null,
     initialQuantity: initialQty,
     currentQuantity: currentQty,
     dailyUsage: dailyRate,
     quantityUnit: isQuantityMode ? (body.quantityUnit?.trim() || '顆') : null,
-    activeUnits: activeUnitsCount,
-    activeUnitsData: finalActiveUnitsDataStr,
-    backupStock: Math.max(0, body.backupStock ?? 0),
-    minStockAlert: Math.max(0, body.minStockAlert ?? 1),
+    activeUnits: normalizedUnits.activeUnits,
+    activeUnitsData: normalizedUnits.activeUnitsDataJson,
+    backupStock: Math.max(0, Math.floor(Number(body.backupStock ?? 0) || 0)),
+    minStockAlert: Math.max(0, Math.floor(Number(body.minStockAlert ?? 1) || 0)),
     price: body.price !== undefined && body.price !== null ? Math.max(0, Math.round(body.price)) : null,
     specModel: body.specModel?.trim() || null,
     location: body.location?.trim() || null,
@@ -371,9 +203,9 @@ itemsRouter.post('/', async (c) => {
   if (body.guestSourceId) {
     const inserted = await db.insert(items).values(newItem).onConflictDoNothing({ target: items.id }).returning().get();
     if (!inserted) {
-      const access = await checkItemAccess(db, itemId, user.id);
-      if (access === false) return c.json({ error: '無權讀取先前帶入的物品' }, 403);
-      if (!access) return c.json({ error: '先前帶入的物品已刪除，重試不會重新建立' }, 409);
+      const access = await checkItemAccessStrict(db, itemId, user.id, 'view');
+      if (access.status === 403) return c.json({ error: '無權讀取先前帶入的物品' }, 403);
+      if (!access.item) return c.json({ error: '先前帶入的物品已刪除，重試不會重新建立' }, 409);
       return c.json({ success: true, item: { ...access.item, isStored: Boolean(access.item.isStored) } });
     }
   } else {
@@ -383,12 +215,15 @@ itemsRouter.post('/', async (c) => {
   return c.json({ success: true, item: { ...newItem, isStored: Boolean(newItem.isStored) } }, 201);
 });
 
-// 3. Batch Replace
+// 3. Batch Replace (bounded + multi-unit aware)
 itemsRouter.post('/batch-replace', async (c) => {
   const user = c.get('user')!;
   const { itemIds } = await c.req.json<{ itemIds?: string[] }>();
   if (!Array.isArray(itemIds) || itemIds.length === 0) {
     return c.json({ error: '請提供要更換的物品 ID 清單' }, 400);
+  }
+  if (itemIds.length > MAX_BATCH_ITEMS) {
+    return c.json({ error: `單次批次操作最多 ${MAX_BATCH_ITEMS} 筆` }, 400);
   }
 
   const db = getDb(c.env.DB);
@@ -397,21 +232,24 @@ itemsRouter.post('/batch-replace', async (c) => {
   const updatedItems: any[] = [];
 
   for (const id of itemIds) {
-    const access = await checkItemAccess(db, id, user.id, 'edit');
-    if (!access) continue;
+    const access = await checkItemAccessStrict(db, id, user.id, 'edit');
+    if (!access.item) continue;
 
     const existing = access.item;
     if (existing.isStored || (existing.trackingMode !== 'cycle' && existing.trackingMode !== 'pao' && existing.trackingMode !== 'quantity')) continue;
+
     const isQuantity = existing.trackingMode === 'quantity';
     const newStock = Math.max(0, existing.backupStock - 1);
+    const unitResult = applyUnitReplacement(existing.activeUnitsData, undefined, todayStr);
     const updatedData: any = {
-      startDate: todayStr,
+      startDate: unitResult.units.length > 0 ? unitResult.newStartDate : todayStr,
+      activeUnitsData: unitResult.units.length > 0 ? unitResult.updatedUnitsDataJson : existing.activeUnitsData,
       backupStock: newStock,
       snoozeUntil: null,
       calendarSequence: existing.calendarSequence + 1,
       updatedAt: nowIso,
     };
-    if (isQuantity) {
+    if (isQuantity && !unitResult.isMultiUnit) {
       updatedData.currentQuantity = existing.initialQuantity ?? 60;
       updatedData.quantityUpdatedAt = nowIso;
     }
@@ -426,10 +264,12 @@ itemsRouter.post('/batch-replace', async (c) => {
       replacedAt: nowIso,
       previousStartDate: existing.startDate,
       stockAfterReplace: newStock,
-      notes: '批次更換 (Batch Replaced)',
+      notes: existing.backupStock > 0
+        ? (unitResult.replacedUnitLabel ? `批次更換【${unitResult.replacedUnitLabel}】，備品扣減 1` : '批次更換 (Batch Replaced)，備品扣減 1')
+        : '批次更換（無備品庫存）',
     });
 
-    updatedItems.push({ ...existing, ...updatedData });
+    updatedItems.push({ ...existing, ...updatedData, isStored: Boolean(existing.isStored) });
   }
 
   return c.json({ success: true, count: updatedItems.length, items: updatedItems });
@@ -439,20 +279,24 @@ itemsRouter.post('/batch-replace', async (c) => {
 itemsRouter.post('/batch-stock', async (c) => {
   const user = c.get('user')!;
   const { itemIds, delta } = await c.req.json<{ itemIds?: string[]; delta?: number }>();
-  if (!Array.isArray(itemIds) || itemIds.length === 0 || typeof delta !== 'number') {
+  if (!Array.isArray(itemIds) || itemIds.length === 0 || typeof delta !== 'number' || !Number.isFinite(delta)) {
     return c.json({ error: '請提供物品 ID 清單與庫存調整數值' }, 400);
+  }
+  if (itemIds.length > MAX_BATCH_ITEMS) {
+    return c.json({ error: `單次批次操作最多 ${MAX_BATCH_ITEMS} 筆` }, 400);
   }
 
   const db = getDb(c.env.DB);
   const nowIso = new Date().toISOString();
+  const safeDelta = Math.trunc(delta);
   const updatedItems: any[] = [];
 
   for (const id of itemIds) {
-    const access = await checkItemAccess(db, id, user.id, 'edit');
-    if (!access) continue;
+    const access = await checkItemAccessStrict(db, id, user.id, 'edit');
+    if (!access.item) continue;
 
     const existing = access.item;
-    const newStock = Math.max(0, existing.backupStock + delta);
+    const newStock = Math.max(0, existing.backupStock + safeDelta);
     await db.update(items).set({ backupStock: newStock, updatedAt: nowIso }).where(eq(items.id, id));
     updatedItems.push({ ...existing, backupStock: newStock });
   }
@@ -467,14 +311,17 @@ itemsRouter.post('/batch-delete', async (c) => {
   if (!Array.isArray(itemIds) || itemIds.length === 0) {
     return c.json({ error: '請提供要刪除的物品 ID 清單' }, 400);
   }
+  if (itemIds.length > MAX_BATCH_ITEMS) {
+    return c.json({ error: `單次批次操作最多 ${MAX_BATCH_ITEMS} 筆` }, 400);
+  }
 
   const db = getDb(c.env.DB);
   const nowIso = new Date().toISOString();
   let deletedCount = 0;
 
   for (const id of itemIds) {
-    const access = await checkItemAccess(db, id, user.id, 'delete');
-    if (!access) continue;
+    const access = await checkItemAccessStrict(db, id, user.id, 'delete');
+    if (!access.item) continue;
 
     await db.update(items).set({
       deletedAt: nowIso,
@@ -494,60 +341,71 @@ itemsRouter.put('/:id', async (c) => {
   const body = await c.req.json();
   const db = getDb(c.env.DB);
 
-  const access = await checkItemAccess(db, itemId, user.id, 'edit');
-  if (access === null) return c.json({ error: '找不到該物品' }, 404);
-  if (access === false) return c.json({ error: '您無權修改此物品' }, 403);
+  const access = await checkItemAccessStrict(db, itemId, user.id, 'edit');
+  if (!access.item) return c.json({ error: access.error || '無法修改物品' }, access.status as 403 | 404);
+
+  if (body.imageUrl !== undefined && !isSafeImageUrl(body.imageUrl)) {
+    return c.json({ error: '圖片連結格式不合法' }, 400);
+  }
+  if (body.startDate !== undefined && body.startDate !== '' && !isValidBusinessDate(body.startDate)) {
+    return c.json({ error: '啟用日期格式必須為 YYYY-MM-DD' }, 400);
+  }
+  if (body.expiryDate !== undefined && body.expiryDate !== null && body.expiryDate !== '' && !isValidBusinessDate(body.expiryDate)) {
+    return c.json({ error: '有效期限格式必須為 YYYY-MM-DD' }, 400);
+  }
+  if (body.warrantyDate !== undefined && body.warrantyDate !== null && body.warrantyDate !== '' && !isValidBusinessDate(body.warrantyDate)) {
+    return c.json({ error: '保固期限格式必須為 YYYY-MM-DD' }, 400);
+  }
+  if (body.snoozeUntil !== undefined && body.snoozeUntil !== null && body.snoozeUntil !== '' && !isValidBusinessDate(body.snoozeUntil)) {
+    return c.json({ error: '延後提醒日期格式必須為 YYYY-MM-DD' }, 400);
+  }
 
   const existing = access.item;
   const nowIso = new Date().toISOString();
 
   let activeUnitsCount = body.activeUnits !== undefined ? Math.min(30, Math.max(1, Math.floor(Number(body.activeUnits) || 1))) : (existing.activeUnits ?? 1);
   let finalActiveUnitsDataStr = existing.activeUnitsData;
+  let derivedStartDate = body.startDate || existing.startDate;
 
   if (body.activeUnitsData !== undefined) {
     if (body.activeUnitsData === null) {
       finalActiveUnitsDataStr = null;
     } else {
-      let parsed: any[] = [];
-      try {
-        parsed = typeof body.activeUnitsData === 'string' ? JSON.parse(body.activeUnitsData) : body.activeUnitsData;
-      } catch {
-        parsed = [];
-      }
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const bounded = parsed.slice(0, 30);
-        activeUnitsCount = bounded.length;
-        finalActiveUnitsDataStr = JSON.stringify(
-          bounded.map((u, i) => ({
-            id: u.id || `u-${crypto.randomUUID().slice(0, 8)}`,
-            label: typeof u.label === 'string' && u.label.trim() ? u.label.trim() : `位置 ${i + 1}`,
-            startDate: typeof u.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(u.startDate) ? u.startDate : (body.startDate || existing.startDate),
-          }))
-        );
-      } else {
-        finalActiveUnitsDataStr = null;
+      const normalized = normalizeActiveUnitsPayload(
+        body.activeUnitsData,
+        body.startDate || existing.startDate,
+        activeUnitsCount
+      );
+      activeUnitsCount = normalized.activeUnits;
+      finalActiveUnitsDataStr = normalized.activeUnitsDataJson;
+      if (normalized.activeUnitsList && normalized.activeUnitsList.length > 0) {
+        derivedStartDate = normalized.earliestStartDate;
       }
     }
   }
 
   const updatedData: any = {
-    name: body.name !== undefined ? body.name.trim() : existing.name,
+    name: body.name !== undefined ? String(body.name).trim() : existing.name,
     category: body.category || existing.category,
     trackingMode: body.trackingMode || existing.trackingMode,
-    cycleDays: body.cycleDays !== undefined ? body.cycleDays : existing.cycleDays,
-    startDate: body.startDate || existing.startDate,
-    paoMonths: body.paoMonths !== undefined ? body.paoMonths : existing.paoMonths,
+    cycleDays: body.cycleDays !== undefined
+      ? (body.cycleDays !== null ? Math.max(1, Math.floor(Number(body.cycleDays) || 1)) : null)
+      : existing.cycleDays,
+    startDate: derivedStartDate,
+    paoMonths: body.paoMonths !== undefined
+      ? (body.paoMonths !== null ? Math.max(1, Math.floor(Number(body.paoMonths) || 1)) : null)
+      : existing.paoMonths,
     expiryDate: body.expiryDate !== undefined ? body.expiryDate : existing.expiryDate,
     warrantyDate: body.warrantyDate !== undefined ? body.warrantyDate : existing.warrantyDate,
-    initialQuantity: body.initialQuantity !== undefined ? (body.initialQuantity !== null ? Math.max(1, body.initialQuantity) : null) : existing.initialQuantity,
-    currentQuantity: body.currentQuantity !== undefined ? (body.currentQuantity !== null ? Math.max(0, body.currentQuantity) : null) : existing.currentQuantity,
-    dailyUsage: body.dailyUsage !== undefined ? (body.dailyUsage !== null ? Math.max(0.01, body.dailyUsage) : null) : existing.dailyUsage,
+    initialQuantity: body.initialQuantity !== undefined ? (body.initialQuantity !== null ? Math.max(1, Number(body.initialQuantity)) : null) : existing.initialQuantity,
+    currentQuantity: body.currentQuantity !== undefined ? (body.currentQuantity !== null ? Math.max(0, Number(body.currentQuantity)) : null) : existing.currentQuantity,
+    dailyUsage: body.dailyUsage !== undefined ? (body.dailyUsage !== null ? Math.max(0.01, Number(body.dailyUsage)) : null) : existing.dailyUsage,
     quantityUnit: body.quantityUnit !== undefined ? (body.quantityUnit?.trim() || null) : existing.quantityUnit,
     activeUnits: activeUnitsCount,
     activeUnitsData: finalActiveUnitsDataStr,
-    backupStock: body.backupStock !== undefined ? Math.max(0, body.backupStock) : existing.backupStock,
-    minStockAlert: body.minStockAlert !== undefined ? Math.max(0, body.minStockAlert) : existing.minStockAlert,
-    price: body.price !== undefined ? (body.price === null ? null : Math.max(0, Math.round(body.price))) : existing.price,
+    backupStock: body.backupStock !== undefined ? Math.max(0, Math.floor(Number(body.backupStock) || 0)) : existing.backupStock,
+    minStockAlert: body.minStockAlert !== undefined ? Math.max(0, Math.floor(Number(body.minStockAlert) || 0)) : existing.minStockAlert,
+    price: body.price !== undefined ? (body.price === null ? null : Math.max(0, Math.round(Number(body.price)))) : existing.price,
     specModel: body.specModel !== undefined ? body.specModel?.trim() || null : existing.specModel,
     location: body.location !== undefined ? body.location?.trim() || null : existing.location,
     isStored: body.isStored !== undefined ? (body.isStored ? 1 : 0) : existing.isStored,
@@ -562,15 +420,15 @@ itemsRouter.put('/:id', async (c) => {
   };
 
   if (body.stockId && body.stockId !== existing.stockId) {
-    // Changing item to another stock requires membership in target stock
     const targetMember = await db
       .select()
       .from(stockMembers)
       .where(and(eq(stockMembers.stockId, body.stockId), eq(stockMembers.userId, user.id)))
       .get();
-    if (targetMember && targetMember.role !== 'viewer') {
-      updatedData.stockId = body.stockId;
+    if (!targetMember || targetMember.role === 'viewer') {
+      return c.json({ error: '您無權將物品移至目標倉庫' }, 403);
     }
+    updatedData.stockId = body.stockId;
   }
 
   await db.update(items).set(updatedData).where(eq(items.id, itemId));
@@ -591,9 +449,8 @@ itemsRouter.post('/:id/start-using', async (c) => {
   const itemId = c.req.param('id');
   const db = getDb(c.env.DB);
 
-  const access = await checkItemAccess(db, itemId, user.id, 'edit');
-  if (access === null) return c.json({ error: '找不到該物品' }, 404);
-  if (access === false) return c.json({ error: '權限不足' }, 403);
+  const access = await checkItemAccessStrict(db, itemId, user.id, 'edit');
+  if (!access.item) return c.json({ error: access.error || '無法操作' }, access.status as 403 | 404);
 
   const existing = access.item;
   const nowIso = new Date().toISOString();
@@ -625,12 +482,12 @@ itemsRouter.post('/:id/snooze', async (c) => {
   const { days = 7 } = await c.req.json<{ days?: number }>();
   const db = getDb(c.env.DB);
 
-  const access = await checkItemAccess(db, itemId, user.id, 'edit');
-  if (access === null) return c.json({ error: '找不到該物品' }, 404);
-  if (access === false) return c.json({ error: '權限不足' }, 403);
+  const access = await checkItemAccessStrict(db, itemId, user.id, 'edit');
+  if (!access.item) return c.json({ error: access.error || '無法操作' }, access.status as 403 | 404);
 
   const existing = access.item;
-  const snoozeUntilStr = addBusinessDays(new Date(), Math.max(1, days));
+  const safeDays = Math.min(365, Math.max(1, Math.floor(Number(days) || 7)));
+  const snoozeUntilStr = addBusinessDays(new Date(), safeDays);
   const nowIso = new Date().toISOString();
 
   await db
@@ -644,7 +501,7 @@ itemsRouter.post('/:id/snooze', async (c) => {
 
   return c.json({
     success: true,
-    message: `已延後提醒 ${days} 天`,
+    message: `已延後提醒 ${safeDays} 天`,
     snoozeUntil: snoozeUntilStr,
   });
 });
@@ -655,9 +512,8 @@ itemsRouter.delete('/:id', async (c) => {
   const itemId = c.req.param('id');
   const db = getDb(c.env.DB);
 
-  const access = await checkItemAccess(db, itemId, user.id, 'delete');
-  if (access === null) return c.json({ error: '找不到該物品' }, 404);
-  if (access === false) return c.json({ error: '您無權刪除此物品' }, 403);
+  const access = await checkItemAccessStrict(db, itemId, user.id, 'delete');
+  if (!access.item) return c.json({ error: access.error || '無法刪除' }, access.status as 403 | 404);
 
   const existing = access.item;
   const nowIso = new Date().toISOString();
@@ -680,9 +536,8 @@ itemsRouter.post('/:id/replace', async (c) => {
   const body = await c.req.json<{ unitId?: string }>().catch(() => ({ unitId: undefined }));
   const db = getDb(c.env.DB);
 
-  const access = await checkItemAccess(db, itemId, user.id, 'edit');
-  if (access === null) return c.json({ error: '找不到該物品' }, 404);
-  if (access === false) return c.json({ error: '權限不足' }, 403);
+  const access = await checkItemAccessStrict(db, itemId, user.id, 'edit');
+  if (!access.item) return c.json({ error: access.error || '無法操作' }, access.status as 403 | 404);
 
   const existing = access.item;
   if (existing.isStored || (existing.trackingMode !== 'cycle' && existing.trackingMode !== 'pao' && existing.trackingMode !== 'quantity')) {
@@ -691,54 +546,18 @@ itemsRouter.post('/:id/replace', async (c) => {
   const nowIso = new Date().toISOString();
   const todayStr = businessDate();
   const newStock = Math.max(0, existing.backupStock - 1);
-  let existingUnits: ActiveUnitInstance[] = [];
-  if (existing.activeUnitsData) {
-    try {
-      existingUnits = typeof existing.activeUnitsData === 'string' ? JSON.parse(existing.activeUnitsData) : existing.activeUnitsData;
-    } catch {
-      existingUnits = [];
-    }
-  }
-
-  const isMultiUnit = Array.isArray(existingUnits) && existingUnits.length > 1;
+  const unitResult = applyUnitReplacement(existing.activeUnitsData, body?.unitId, todayStr);
   const resetQty = existing.trackingMode === 'quantity'
-    ? (isMultiUnit ? existing.currentQuantity : (existing.initialQuantity ?? 60))
+    ? (unitResult.isMultiUnit ? existing.currentQuantity : (existing.initialQuantity ?? 60))
     : null;
-
-  let replacedUnitLabel: string | null = null;
-  let updatedUnitsDataStr: string | null = existing.activeUnitsData;
-  let newStartDate = todayStr;
-
-  if (Array.isArray(existingUnits) && existingUnits.length > 0) {
-    let targetIndex = -1;
-    if (body?.unitId) {
-      targetIndex = existingUnits.findIndex((u) => u.id === body.unitId);
-    }
-    if (targetIndex === -1) {
-      // If unitId was not given or not found, target the unit with the earliest startDate (most overdue)
-      const sortedWithIndex = existingUnits.map((u, i) => ({ u, i })).sort((a, b) => (a.u.startDate || '').localeCompare(b.u.startDate || ''));
-      targetIndex = sortedWithIndex[0]?.i ?? -1;
-    }
-
-    if (targetIndex !== -1) {
-      replacedUnitLabel = existingUnits[targetIndex].label;
-      existingUnits[targetIndex] = {
-        ...existingUnits[targetIndex],
-        startDate: todayStr,
-      };
-      updatedUnitsDataStr = JSON.stringify(existingUnits);
-      const sortedDates = existingUnits.map((u) => u.startDate).sort();
-      newStartDate = sortedDates[0] || todayStr;
-    }
-  }
 
   await db
     .update(items)
     .set({
-      startDate: newStartDate,
+      startDate: unitResult.newStartDate,
       backupStock: newStock,
       currentQuantity: resetQty,
-      activeUnitsData: updatedUnitsDataStr,
+      activeUnitsData: unitResult.units.length > 0 ? unitResult.updatedUnitsDataJson : existing.activeUnitsData,
       snoozeUntil: null,
       calendarSequence: existing.calendarSequence + 1,
       updatedAt: nowIso,
@@ -746,7 +565,6 @@ itemsRouter.post('/:id/replace', async (c) => {
     })
     .where(eq(items.id, itemId));
 
-  // Record history with replacedByUserId
   const historyRecord = {
     id: crypto.randomUUID(),
     itemId: existing.id,
@@ -755,8 +573,8 @@ itemsRouter.post('/:id/replace', async (c) => {
     replacedAt: nowIso,
     previousStartDate: existing.startDate,
     stockAfterReplace: newStock,
-    notes: replacedUnitLabel
-      ? `已換新【${replacedUnitLabel}】（維持 ${existing.activeUnits || existingUnits.length} 在用），備品扣減 1`
+    notes: unitResult.replacedUnitLabel
+      ? `已換新【${unitResult.replacedUnitLabel}】（維持 ${existing.activeUnits || unitResult.units.length} 在用），備品扣減 1`
       : (existing.trackingMode === 'quantity'
         ? (existing.backupStock > 0
             ? (existing.activeUnits && existing.activeUnits > 1
@@ -773,14 +591,14 @@ itemsRouter.post('/:id/replace', async (c) => {
 
   return c.json({
     success: true,
-    message: replacedUnitLabel
-      ? `已換新【${replacedUnitLabel}】！`
+    message: unitResult.replacedUnitLabel
+      ? `已換新【${unitResult.replacedUnitLabel}】！`
       : (existing.activeUnits && existing.activeUnits > 1
           ? (existing.trackingMode === 'quantity' ? `已開啟新備品（維持 ${existing.activeUnits} 在用）！` : `已開封新備品（維持 ${existing.activeUnits} 在用）！`)
           : (existing.trackingMode === 'quantity' ? '已開啟新備品！容量已重置' : '已記錄更換！計時器已重置')),
     newStock,
-    startDate: newStartDate,
-    activeUnitsData: existingUnits.length > 0 ? existingUnits : null,
+    startDate: unitResult.newStartDate,
+    activeUnitsData: unitResult.units.length > 0 ? unitResult.units : null,
     currentQuantity: resetQty,
   });
 });
@@ -792,9 +610,8 @@ itemsRouter.post('/:id/consume', async (c) => {
   const body = await c.req.json<{ amount?: number }>().catch(() => ({ amount: undefined }));
   const db = getDb(c.env.DB);
 
-  const access = await checkItemAccess(db, itemId, user.id, 'edit');
-  if (access === null) return c.json({ error: '找不到該物品' }, 404);
-  if (access === false) return c.json({ error: '權限不足' }, 403);
+  const access = await checkItemAccessStrict(db, itemId, user.id, 'edit');
+  if (!access.item) return c.json({ error: access.error || '無法操作' }, access.status as 403 | 404);
 
   const existing = access.item;
   if (existing.isStored || existing.trackingMode !== 'quantity') {
@@ -803,7 +620,7 @@ itemsRouter.post('/:id/consume', async (c) => {
 
   const consumeAmount = Math.max(0.01, body.amount ?? existing.dailyUsage ?? 1);
   const now = new Date();
-  const status = computeItemStatus(existing, now);
+  const status = computeItemStatus({ ...existing, isStored: Boolean(existing.isStored) }, now);
   const currentRem = status.remainingQuantity ?? existing.initialQuantity ?? 60;
   const newCurrentQuantity = Math.max(0, Math.round((currentRem - consumeAmount) * 100) / 100);
   const nowIso = now.toISOString();
@@ -812,6 +629,7 @@ itemsRouter.post('/:id/consume', async (c) => {
     .update(items)
     .set({
       currentQuantity: newCurrentQuantity,
+      calendarSequence: existing.calendarSequence + 1,
       updatedAt: nowIso,
       quantityUpdatedAt: nowIso,
     })
@@ -824,28 +642,26 @@ itemsRouter.post('/:id/consume', async (c) => {
   });
 });
 
-// 12. Undo replace operation (rollback startDate, backupStock, snooze, and delete history entry)
+// 12. Undo replace operation (server-verified against latest replacement history row)
 itemsRouter.post('/:id/undo-replace', async (c) => {
   const user = c.get('user')!;
   const itemId = c.req.param('id');
-  const body = await c.req.json<{
+  const body: {
     previousStartDate?: string;
-    previousBackupStock?: number;
     previousSnoozeUntil?: string | null;
     previousCurrentQuantity?: number | null;
     previousQuantityUpdatedAt?: string | null;
     previousActiveUnitsData?: string | null;
-  }>().catch(() => ({}));
+  } = await c.req.json().catch(() => ({}));
   const db = getDb(c.env.DB);
 
-  const access = await checkItemAccess(db, itemId, user.id, 'edit');
-  if (access === null) return c.json({ error: '找不到該物品' }, 404);
-  if (access === false) return c.json({ error: '權限不足' }, 403);
+  const access = await checkItemAccessStrict(db, itemId, user.id, 'edit');
+  if (!access.item) return c.json({ error: access.error || '無法操作' }, access.status as 403 | 404);
 
   const existing = access.item;
   const nowIso = new Date().toISOString();
 
-  // Find latest history entry to clean up
+  // Only roll back the caller's most recent non-restock replacement entry
   const latestHistory = await db
     .select()
     .from(itemHistory)
@@ -854,20 +670,32 @@ itemsRouter.post('/:id/undo-replace', async (c) => {
     .limit(1)
     .get();
 
-  const restoredStartDate = body.previousStartDate || (latestHistory ? latestHistory.previousStartDate : existing.startDate);
-  let restoredStock = existing.backupStock;
-  if (typeof body.previousBackupStock === 'number') {
-    restoredStock = body.previousBackupStock;
-  } else if (latestHistory && latestHistory.notes?.includes('備品扣減 1')) {
-    restoredStock = existing.backupStock + 1;
-  } else if (latestHistory && latestHistory.notes?.includes('已扣減 1 個備品庫存')) {
-    restoredStock = existing.backupStock + 1;
+  const isRestockLog = Boolean(latestHistory?.notes?.includes('補充備品庫存') || latestHistory?.notes?.includes('調整備品庫存'));
+  if (!latestHistory || isRestockLog) {
+    return c.json({ error: '找不到可復原的更換紀錄' }, 404);
+  }
+  if (access.role === 'member' && latestHistory.replacedByUserId && latestHistory.replacedByUserId !== user.id) {
+    return c.json({ error: '僅能復原自己最近的更換操作' }, 403);
   }
 
-  const restoredSnooze = body.previousSnoozeUntil !== undefined ? body.previousSnoozeUntil : existing.snoozeUntil;
-  const restoredQuantity = body.previousCurrentQuantity !== undefined ? body.previousCurrentQuantity : existing.currentQuantity;
-  const restoredQuantityUpdatedAt = body.previousQuantityUpdatedAt !== undefined ? body.previousQuantityUpdatedAt : existing.quantityUpdatedAt;
-  const restoredActiveUnitsData = body.previousActiveUnitsData !== undefined ? body.previousActiveUnitsData : existing.activeUnitsData;
+  // Derive restored stock strictly on the server (never trust client-supplied previousBackupStock)
+  const deductedStock = Boolean(
+    latestHistory.notes?.includes('備品扣減 1') || latestHistory.notes?.includes('已扣減 1 個備品庫存')
+  );
+  const restoredStock = deductedStock ? existing.backupStock + 1 : existing.backupStock;
+  const restoredStartDate = latestHistory.previousStartDate || (isValidBusinessDate(body.previousStartDate) ? body.previousStartDate : existing.startDate);
+  const restoredSnooze = body.previousSnoozeUntil !== undefined
+    ? (body.previousSnoozeUntil === null || isValidBusinessDate(body.previousSnoozeUntil) ? body.previousSnoozeUntil : existing.snoozeUntil)
+    : existing.snoozeUntil;
+  const restoredQuantity = existing.trackingMode === 'quantity' && typeof body.previousCurrentQuantity === 'number' && Number.isFinite(body.previousCurrentQuantity)
+    ? Math.max(0, Math.min(existing.initialQuantity ?? 999999, body.previousCurrentQuantity))
+    : existing.currentQuantity;
+  const restoredQuantityUpdatedAt = body.previousQuantityUpdatedAt !== undefined
+    ? body.previousQuantityUpdatedAt
+    : existing.quantityUpdatedAt;
+  const restoredActiveUnitsData = body.previousActiveUnitsData !== undefined
+    ? normalizeActiveUnitsPayload(body.previousActiveUnitsData, restoredStartDate, existing.activeUnits).activeUnitsDataJson
+    : existing.activeUnitsData;
 
   await db
     .update(items)
@@ -883,9 +711,7 @@ itemsRouter.post('/:id/undo-replace', async (c) => {
     })
     .where(eq(items.id, itemId));
 
-  if (latestHistory) {
-    await db.delete(itemHistory).where(eq(itemHistory.id, latestHistory.id));
-  }
+  await db.delete(itemHistory).where(eq(itemHistory.id, latestHistory.id));
 
   return c.json({
     success: true,
@@ -896,28 +722,29 @@ itemsRouter.post('/:id/undo-replace', async (c) => {
       backupStock: restoredStock,
       currentQuantity: restoredQuantity,
       quantityUpdatedAt: restoredQuantityUpdatedAt,
+      activeUnitsData: restoredActiveUnitsData,
       snoozeUntil: restoredSnooze,
+      isStored: Boolean(existing.isStored),
     },
   });
 });
 
-// 11. Adjust backup stock count directly
+// 13. Adjust backup stock count directly
 itemsRouter.post('/:id/stock', async (c) => {
   const user = c.get('user')!;
   const itemId = c.req.param('id');
   const { delta, count } = await c.req.json<{ delta?: number; count?: number }>();
   const db = getDb(c.env.DB);
 
-  const access = await checkItemAccess(db, itemId, user.id, 'edit');
-  if (access === null) return c.json({ error: '找不到該物品' }, 404);
-  if (access === false) return c.json({ error: '權限不足' }, 403);
+  const access = await checkItemAccessStrict(db, itemId, user.id, 'edit');
+  if (!access.item) return c.json({ error: access.error || '無法操作' }, access.status as 403 | 404);
 
   const existing = access.item;
   let newStock = existing.backupStock;
-  if (count !== undefined) {
-    newStock = Math.max(0, count);
-  } else if (delta !== undefined) {
-    newStock = Math.max(0, existing.backupStock + delta);
+  if (count !== undefined && Number.isFinite(count)) {
+    newStock = Math.max(0, Math.trunc(count));
+  } else if (delta !== undefined && Number.isFinite(delta)) {
+    newStock = Math.max(0, existing.backupStock + Math.trunc(delta));
   }
 
   const nowIso = new Date().toISOString();
@@ -932,15 +759,14 @@ itemsRouter.post('/:id/stock', async (c) => {
   return c.json({ success: true, backupStock: newStock });
 });
 
-// 12. Get replacement history for an item
+// 14. Get replacement history for an item
 itemsRouter.get('/:id/history', async (c) => {
   const user = c.get('user')!;
   const itemId = c.req.param('id');
   const db = getDb(c.env.DB);
 
-  const access = await checkItemAccess(db, itemId, user.id, 'view');
-  if (access === null) return c.json({ error: '找不到該物品' }, 404);
-  if (access === false) return c.json({ error: '權限不足' }, 403);
+  const access = await checkItemAccessStrict(db, itemId, user.id, 'view');
+  if (!access.item) return c.json({ error: access.error || '無法讀取' }, access.status as 403 | 404);
 
   const rawHistory = await (db as any)
     .select({
@@ -974,3 +800,4 @@ itemsRouter.get('/:id/history', async (c) => {
 
   return c.json({ history: historyList });
 });
+

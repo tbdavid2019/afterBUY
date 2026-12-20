@@ -23,6 +23,7 @@ interface BatchPhotoModalProps {
   onClose: () => void;
   onSuccess: () => void;
   user?: UserSession | null;
+  currentStockId?: string;
   onAddGuestItems?: (items: ItemResponse[]) => void;
 }
 
@@ -39,6 +40,7 @@ export const BatchPhotoModal: React.FC<BatchPhotoModalProps> = ({
   onClose,
   onSuccess,
   user,
+  currentStockId,
   onAddGuestItems,
 }) => {
   const { t, locale } = useTranslation();
@@ -156,6 +158,7 @@ export const BatchPhotoModal: React.FC<BatchPhotoModalProps> = ({
         await Promise.all(
           drafts.map((draft) =>
             api.createItem({
+              stockId: currentStockId && currentStockId !== 'all' ? currentStockId : undefined,
               name: draft.name.trim() || (locale === 'zh-TW' ? '未命名物品' : 'Untitled Item'),
               category: draft.category,
               trackingMode: draft.trackingMode,

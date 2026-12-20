@@ -109,7 +109,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
     }
   };
 
-  // 4. Enroll Passkey on this device
+  // 4. Enroll Passkey on this device (surface errors instead of swallowing)
   const handleEnrollPasskey = async () => {
     setLoading(true);
     setErrorMessage('');
@@ -121,11 +121,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
       onClose();
     } catch (err: any) {
       console.error('Passkey enrollment failed:', err);
-      // Even if passkey fails, user is already logged in
-      if (loggedInUser) {
-        onLoginSuccess(loggedInUser);
-      }
-      onClose();
+      setErrorMessage(err.message || 'Passkey 綁定失敗，您仍可先略過並稍後於設定中補綁。');
     } finally {
       setLoading(false);
     }
@@ -139,8 +135,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm modal-backdrop-animate">
-      <div className="app-surface border border-[var(--app-border)] rounded-2xl w-full max-w-sm p-6 shadow-2xl relative overflow-hidden modal-content-animate">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm modal-backdrop-animate" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="登入與 Passkey 驗證"
+        className="app-surface border border-[var(--app-border)] rounded-2xl w-full max-w-sm p-6 shadow-2xl relative overflow-hidden modal-content-animate"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Close Button */}
         <button
           type="button"

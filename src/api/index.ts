@@ -15,23 +15,40 @@ import { LLMS_TXT, LLMS_FULL_TXT, SKILL_MD } from './docs/skillDoc.ts';
 const app = new Hono<HonoEnv>();
 
 app.use('*', logger());
+const TRUSTED_PROD_ORIGINS = new Set([
+  'https://afterbuy.david888.com',
+  'https://afterbuy.create360.ai',
+]);
+
+function isAllowedOrigin(origin: string, appOrigin?: string): boolean {
+  if (appOrigin) {
+    try {
+      if (origin === new URL(appOrigin).origin) return true;
+    } catch {
+      // ignore invalid configured APP_ORIGIN
+    }
+  }
+  if (TRUSTED_PROD_ORIGINS.has(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 app.use(
   '*',
   cors({
     origin: (origin, c) => {
-      const allowed = c.env.APP_ORIGIN || 'http://localhost:5173';
-      if (!origin) return allowed;
-      if (origin === allowed) return origin;
-      if (
-        origin.endsWith('.workers.dev') ||
-        origin.includes('localhost') ||
-        origin.endsWith('david888.com') ||
-        origin.endsWith('aicreate360.ai') ||
-        origin.endsWith('create360.ai')
-      ) {
-        return origin;
-      }
-      return allowed;
+      if (!origin) return null;
+      return isAllowedOrigin(origin, c.env.APP_ORIGIN) ? origin : null;
     },
     credentials: true,
   })
@@ -92,18 +109,29 @@ app.route('/api/calendar', calendarRouter);
 app.route('/api/notifications', notificationsRouter);
 app.route('/api', uploadRouter);
 
-// Global Error Handler (Guarantees CORS headers and clean JSON error response)
+// Global Error Handler (Guarantees CORS headers and clean JSON error response without leaking internals)
 app.onError((err, c) => {
   console.error('Unhandled API Error:', err);
+  const isHttpError = err.name === 'HTTPException' && typeof (err as { status?: number }).status === 'number';
+  const status = isHttpError ? ((err as unknown as { status: number }).status as 400 | 401 | 403 | 404 | 500) : 500;
   return c.json(
-    { error: err.message || '伺服器內部錯誤' },
-    err.name === 'HTTPException' ? (err as any).status : 500
+    { error: isHttpError ? (err.message || '請求錯誤') : '伺服器內部錯誤' },
+    status
   );
 });
 
 // Respond to WebMCP inspector calls gracefully (prevents 404 in client console)
-app.all('/mcp', (c) => {
-  return c.json({ jsonrpc: '2.0', result: { tools: [] } });
+app.all('/mcp', async (c) => {
+  let reqId: string | number | null = null;
+  try {
+    const body = await c.req.json<{ id?: string | number | null }>();
+    if (body && (typeof body.id === 'string' || typeof body.id === 'number' || body.id === null)) {
+      reqId = body.id;
+    }
+  } catch {
+    reqId = null;
+  }
+  return c.json({ jsonrpc: '2.0', id: reqId, result: { tools: [] } });
 });
 
 // Root health check

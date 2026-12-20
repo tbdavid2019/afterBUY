@@ -22,7 +22,26 @@ describe('Lifecycle & Status Engine', () => {
     assert.equal(nextDue, '2026-07-01');
   });
 
-  it('should compute overdue health status when past due date', () => {
+  it('should clamp PAO month-end dates properly', () => {
+    assert.equal(
+      computeNextDueDate({
+        trackingMode: 'pao',
+        startDate: '2026-01-31',
+        paoMonths: 1,
+      }),
+      '2026-02-28'
+    );
+    assert.equal(
+      computeNextDueDate({
+        trackingMode: 'pao',
+        startDate: '2024-02-29',
+        paoMonths: 12,
+      }),
+      '2025-02-28'
+    );
+  });
+
+  it('should compute overdue health status when past due date (explicit Asia/Taipei offset)', () => {
     const status = computeItemStatus(
       {
         startDate: '2026-01-01',
@@ -30,12 +49,27 @@ describe('Lifecycle & Status Engine', () => {
         cycleDays: 30,
         backupStock: 0,
       },
-      new Date('2026-02-15T00:00:00')
+      new Date('2026-02-14T16:00:00Z') // 2026-02-15 00:00:00 Asia/Taipei
     );
 
     assert.equal(status.healthStatus, 'overdue');
     assert.equal(status.percentageRemaining, 0);
     assert.equal(status.needsRestock, true);
+  });
+
+  it('should respect Taiwan midnight boundary (15:59:59Z vs 16:00:00Z)', () => {
+    const item = {
+      startDate: '2026-01-01',
+      trackingMode: 'cycle' as const,
+      cycleDays: 30, // Due 2026-01-31
+      backupStock: 1,
+    };
+    const justBeforeMidnight = computeItemStatus(item, new Date('2026-01-31T15:59:59Z'));
+    const atMidnightNextDay = computeItemStatus(item, new Date('2026-01-31T16:00:00Z'));
+    assert.equal(justBeforeMidnight.remainingDays, 0);
+    assert.equal(justBeforeMidnight.healthStatus, 'due_soon');
+    assert.equal(atMidnightNextDay.remainingDays, -1);
+    assert.equal(atMidnightNextDay.healthStatus, 'overdue');
   });
 
   it('should compute due_soon health status when <= 7 days', () => {
@@ -46,7 +80,7 @@ describe('Lifecycle & Status Engine', () => {
         cycleDays: 90, // Due 2026-04-01
         backupStock: 2,
       },
-      new Date('2026-03-28T00:00:00') // 4 days remaining
+      new Date('2026-03-27T16:00:00Z') // 2026-03-28 00:00:00 Asia/Taipei (4 days remaining)
     );
 
     assert.equal(status.healthStatus, 'due_soon');
@@ -73,7 +107,7 @@ describe('Lifecycle & Status Engine', () => {
   });
 
   it('should compute snoozed health status when snoozeUntil is in future', () => {
-    const now = new Date('2026-02-15T00:00:00');
+    const now = new Date('2026-02-14T16:00:00Z'); // 2026-02-15 00:00:00 Asia/Taipei
     const status = computeItemStatus(
       {
         startDate: '2026-01-01',

@@ -85,7 +85,7 @@ export const StockSwitcher: React.FC<StockSwitcherProps> = ({
     try {
       const res = await api.joinStock(joinCode.trim().toUpperCase());
       await onRefreshStocks();
-      onSelectStock(res.stock.id);
+      onSelectStock(res.stock?.id || res.stockId);
       setJoinCode('');
       setMode('list');
       setIsOpen(false);

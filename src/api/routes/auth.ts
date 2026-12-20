@@ -10,56 +10,122 @@ import {
 import { isoBase64URL, isoUint8Array } from '@simplewebauthn/server/helpers';
 import { HonoEnv } from '../types.ts';
 import { getDb, users, passkeyCredentials, notificationSettings } from '../db/index.ts';
-import { generateOTP, generateRandomToken, hashString, createSessionToken, verifySessionToken } from '../utils/auth.ts';
+import {
+  generateOTP,
+  generateRandomToken,
+  hmacHex,
+  constantTimeEqual,
+  createSessionToken,
+  verifySessionToken,
+} from '../utils/auth.ts';
 import { UserSession } from '../../shared/types.ts';
 
 export const authRouter = new Hono<HonoEnv>();
 
-// Helper to get effective origin and RP ID
-function getRPInfo(c: any) {
-  const host = c.req.header('host') || 'localhost:5173';
-  const hostname = host.split(':')[0];
+const TRUSTED_WEBAUTHN_ORIGINS = new Set([
+  'https://afterbuy.david888.com',
+  'https://afterbuy.create360.ai',
+]);
+
+function isAllowedWebAuthnOrigin(origin: string, appOrigin?: string): boolean {
+  if (appOrigin) {
+    try {
+      if (origin === new URL(appOrigin).origin) return true;
+    } catch {
+      // ignore invalid APP_ORIGIN
+    }
+  }
+  if (TRUSTED_WEBAUTHN_ORIGINS.has(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+// Helper to resolve verified origin and RP ID from an explicit allowlist
+function getRPInfo(c: any): { rpID: string; origin: string; rpName: string } | null {
+  const configuredOrigin = c.env.APP_ORIGIN;
   const reqOrigin = c.req.header('origin');
-  const origin = reqOrigin || c.env.APP_ORIGIN || (host.includes('localhost') ? `http://${host}` : `https://${host}`);
-  return { rpID: hostname, origin, rpName: c.env.APP_NAME || '補貨日記 | After Buy' };
+  let candidateOrigin = reqOrigin || configuredOrigin;
+
+  if (!candidateOrigin) {
+    const host = c.req.header('host') || '';
+    if (host.startsWith('localhost') || host.startsWith('127.0.0.1')) {
+      candidateOrigin = `http://${host}`;
+    } else {
+      return null;
+    }
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(candidateOrigin);
+  } catch {
+    return null;
+  }
+
+  if (!isAllowedWebAuthnOrigin(parsed.origin, configuredOrigin)) {
+    return null;
+  }
+
+  return {
+    rpID: parsed.hostname,
+    origin: parsed.origin,
+    rpName: c.env.APP_NAME || '補貨日記 | After Buy',
+  };
+}
+
+function getCookieSecureFlag(c: any): boolean {
+  const host = c.req.header('host') || '';
+  return !host.startsWith('localhost') && !host.startsWith('127.0.0.1');
+}
+
+async function getAuthenticatedSessionUser(c: any): Promise<{ user: UserSession | null; error?: string; status?: number }> {
+  const sessionToken = getCookie(c, 'afterbuy_session');
+  if (!sessionToken) return { user: null, error: '請先登入', status: 401 };
+  if (!c.env.SESSION_SECRET) return { user: null, error: '伺服器未設定 SESSION_SECRET', status: 503 };
+  const user = await verifySessionToken(sessionToken, c.env.SESSION_SECRET);
+  if (!user) return { user: null, error: '登入已過期', status: 401 };
+  return { user };
 }
 
 // 1. Send Email OTP
 authRouter.post('/otp/send', async (c) => {
   const { email } = await c.req.json<{ email?: string }>();
-  if (!email || !email.includes('@')) {
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
     return c.json({ error: '請輸入有效的 Email 地址' }, 400);
   }
 
-  const normalizedEmail = email.trim().toLowerCase();
   const kv = c.env.KV;
+  const sessionSecret = c.env.SESSION_SECRET;
+  if (!kv || !sessionSecret) {
+    return c.json({ error: '認證服務尚未完成設定（缺少 KV 或 SESSION_SECRET）' }, 503);
+  }
 
-  // Rate limit: 1 per 60s
-  if (kv) {
-    const minLock = await kv.get(`rate:otp:min:${normalizedEmail}`);
-    if (minLock) {
-      return c.json({ error: '發送過於頻繁，請於 60 秒後再試' }, 429);
-    }
-    const dayCountStr = await kv.get(`rate:otp:day:${normalizedEmail}`);
-    const dayCount = dayCountStr ? parseInt(dayCountStr, 10) : 0;
-    if (dayCount >= 5) {
-      return c.json({ error: '今日驗證碼發送次數已達上限 (5次)' }, 429);
-    }
+  const normalizedEmail = email.trim().toLowerCase();
+
+  // Rate limit: 1 per 60s, max 5 per day
+  const minLock = await kv.get(`rate:otp:min:${normalizedEmail}`);
+  if (minLock) {
+    return c.json({ error: '發送過於頻繁，請於 60 秒後再試' }, 429);
+  }
+  const dayCountStr = await kv.get(`rate:otp:day:${normalizedEmail}`);
+  const dayCount = dayCountStr ? parseInt(dayCountStr, 10) : 0;
+  if (dayCount >= 5) {
+    return c.json({ error: '今日驗證碼發送次數已達上限 (5次)' }, 429);
   }
 
   const otp = generateOTP();
-  const otpHashed = await hashString(otp, normalizedEmail);
 
-  // Store in KV with 10 min TTL
-  if (kv) {
-    await kv.put(`otp:${normalizedEmail}`, otpHashed, { expirationTtl: 600 });
-    await kv.put(`rate:otp:min:${normalizedEmail}`, '1', { expirationTtl: 60 });
-    const dayCountStr = await kv.get(`rate:otp:day:${normalizedEmail}`);
-    const dayCount = dayCountStr ? parseInt(dayCountStr, 10) : 0;
-    await kv.put(`rate:otp:day:${normalizedEmail}`, (dayCount + 1).toString(), { expirationTtl: 86400 });
-  }
-
-  // Send email via Resend if key exists
+  // Send email via Resend first so delivery failures do not consume quota
   if (c.env.RESEND_API_KEY) {
     try {
       const res = await fetch('https://api.resend.com/emails', {
@@ -87,40 +153,79 @@ authRouter.post('/otp/send', async (c) => {
       if (!res.ok) {
         const errText = await res.text();
         console.error('Failed to send Resend email:', res.status, errText);
+        return c.json({ error: '驗證碼信件寄送失敗，請稍後再試' }, 502);
       }
     } catch (err) {
       console.error('Failed to send Resend email:', err);
+      return c.json({ error: '驗證碼信件寄送失敗，請稍後再試' }, 502);
     }
   } else {
-    // In local dev without Resend key, log to console only
-    console.log(`[DEV OTP] Verification code for ${normalizedEmail} is: ${otp}`);
+    // Only allow console OTP when running locally without Resend key
+    const host = c.req.header('host') || '';
+    if (host.startsWith('localhost') || host.startsWith('127.0.0.1')) {
+      console.log(`[DEV OTP] Verification code for ${normalizedEmail} is: ${otp}`);
+    } else {
+      return c.json({ error: '郵件服務尚未設定' }, 503);
+    }
   }
 
-  // SEC-02 Fixed: Never expose OTP code in HTTP response JSON
+  const otpHashed = await hmacHex(`${normalizedEmail}:${otp}`, sessionSecret);
+
+  // Store peppered OTP hash and reset brute-force counter
+  await kv.put(`otp:${normalizedEmail}`, otpHashed, { expirationTtl: 600 });
+  await kv.delete(`otp:attempts:${normalizedEmail}`);
+  await kv.put(`rate:otp:min:${normalizedEmail}`, '1', { expirationTtl: 60 });
+  await kv.put(`rate:otp:day:${normalizedEmail}`, (dayCount + 1).toString(), { expirationTtl: 86400 });
+
   return c.json({
     success: true,
     message: '驗證碼已寄出',
   });
 });
 
-// 2. Verify Email OTP & Session Issuance
+// 2. Verify Email OTP & Session Issuance (fail-closed with attempt lockout)
 authRouter.post('/otp/verify', async (c) => {
   const { email, code } = await c.req.json<{ email?: string; code?: string }>();
   if (!email || !code) {
     return c.json({ error: '請輸入 Email 與 6 位數驗證碼' }, 400);
   }
 
-  const normalizedEmail = email.trim().toLowerCase();
   const kv = c.env.KV;
-  const inputHash = await hashString(code.trim(), normalizedEmail);
-
-  if (kv) {
-    const storedHash = await kv.get(`otp:${normalizedEmail}`);
-    if (!storedHash || storedHash !== inputHash) {
-      return c.json({ error: '驗證碼錯誤或已過期' }, 400);
-    }
-    await kv.delete(`otp:${normalizedEmail}`);
+  const sessionSecret = c.env.SESSION_SECRET;
+  if (!kv || !sessionSecret) {
+    return c.json({ error: '認證服務尚未完成設定（缺少 KV 或 SESSION_SECRET）' }, 503);
   }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedCode = code.trim();
+  if (!/^\d{6}$/.test(normalizedCode)) {
+    return c.json({ error: '驗證碼格式錯誤（須為 6 位數字）' }, 400);
+  }
+
+  const attemptsKey = `otp:attempts:${normalizedEmail}`;
+  const attemptsStr = await kv.get(attemptsKey);
+  const attempts = attemptsStr ? parseInt(attemptsStr, 10) : 0;
+  if (attempts >= 5) {
+    await kv.delete(`otp:${normalizedEmail}`);
+    return c.json({ error: '驗證碼錯誤次數過多，請重新取得驗證碼' }, 429);
+  }
+
+  const storedHash = await kv.get(`otp:${normalizedEmail}`);
+  const inputHash = await hmacHex(`${normalizedEmail}:${normalizedCode}`, sessionSecret);
+
+  if (!storedHash || !constantTimeEqual(storedHash, inputHash)) {
+    const nextAttempts = attempts + 1;
+    if (nextAttempts >= 5) {
+      await kv.delete(`otp:${normalizedEmail}`);
+      await kv.delete(attemptsKey);
+      return c.json({ error: '驗證碼錯誤次數過多，請重新取得驗證碼' }, 429);
+    }
+    await kv.put(attemptsKey, String(nextAttempts), { expirationTtl: 600 });
+    return c.json({ error: '驗證碼錯誤或已過期' }, 400);
+  }
+
+  await kv.delete(`otp:${normalizedEmail}`);
+  await kv.delete(attemptsKey);
 
   const db = getDb(c.env.DB);
   const now = new Date().toISOString();
@@ -141,14 +246,14 @@ authRouter.post('/otp/verify', async (c) => {
     };
     await db.insert(users).values(userRecord);
 
-    // Create default notification settings
+    // Create default notification settings (aligned with schema default preferredHour: 9)
     await db.insert(notificationSettings).values({
       userId: newUserId,
       emailEnabled: 1,
       pushEnabled: 1,
       warningDaysBefore: 3,
       warningDayOf: 1,
-      preferredHour: 8,
+      preferredHour: 9,
       updatedAt: now,
     });
   }
@@ -160,13 +265,13 @@ authRouter.post('/otp/verify', async (c) => {
     isVip: Boolean(userRecord.isVip),
   };
 
-  const sessionToken = await createSessionToken(userSession, c.env.SESSION_SECRET);
+  const sessionToken = await createSessionToken(userSession, sessionSecret);
   setCookie(c, 'afterbuy_session', sessionToken, {
     httpOnly: true,
-    secure: !c.req.header('host')?.includes('localhost'),
+    secure: getCookieSecureFlag(c),
     sameSite: 'Lax',
     path: '/',
-    maxAge: 60 * 60 * 24 * 30, // 30 days
+    maxAge: 60 * 60 * 24 * 30,
   });
 
   return c.json({ success: true, user: userSession });
@@ -174,11 +279,14 @@ authRouter.post('/otp/verify', async (c) => {
 
 // 3. Passkey Registration Options
 authRouter.get('/passkey/register-options', async (c) => {
-  const sessionToken = getCookie(c, 'afterbuy_session');
-  if (!sessionToken) return c.json({ error: '請先登入以綁定 Passkey' }, 401);
+  const auth = await getAuthenticatedSessionUser(c);
+  if (!auth.user) return c.json({ error: auth.error || '請先登入以綁定 Passkey' }, (auth.status || 401) as 401 | 503);
+  const user = auth.user;
 
-  const user = await verifySessionToken(sessionToken, c.env.SESSION_SECRET);
-  if (!user) return c.json({ error: '登入已過期' }, 401);
+  if (!c.env.KV) return c.json({ error: '認證服務尚未完成設定（缺少 KV）' }, 503);
+
+  const rpInfo = getRPInfo(c);
+  if (!rpInfo) return c.json({ error: '不允許的來源網域' }, 403);
 
   const db = getDb(c.env.DB);
   const existingCreds = await db
@@ -187,11 +295,9 @@ authRouter.get('/passkey/register-options', async (c) => {
     .where(eq(passkeyCredentials.userId, user.id))
     .all();
 
-  const { rpID, rpName } = getRPInfo(c);
-
   const options = await generateRegistrationOptions({
-    rpName,
-    rpID,
+    rpName: rpInfo.rpName,
+    rpID: rpInfo.rpID,
     userID: isoUint8Array.fromUTF8String(user.id),
     userName: user.email,
     userDisplayName: user.email.split('@')[0],
@@ -206,36 +312,34 @@ authRouter.get('/passkey/register-options', async (c) => {
     },
   });
 
-  if (c.env.KV) {
-    await c.env.KV.put(`challenge:passkey:reg:${user.id}`, options.challenge, { expirationTtl: 300 });
-  }
-
+  await c.env.KV.put(`challenge:passkey:reg:${user.id}`, options.challenge, { expirationTtl: 300 });
   return c.json(options);
 });
 
 // 4. Passkey Registration Verify
 authRouter.post('/passkey/register-verify', async (c) => {
-  const sessionToken = getCookie(c, 'afterbuy_session');
-  if (!sessionToken) return c.json({ error: '請先登入以綁定 Passkey' }, 401);
+  const auth = await getAuthenticatedSessionUser(c);
+  if (!auth.user) return c.json({ error: auth.error || '請先登入以綁定 Passkey' }, (auth.status || 401) as 401 | 503);
+  const user = auth.user;
 
-  const user = await verifySessionToken(sessionToken, c.env.SESSION_SECRET);
-  if (!user) return c.json({ error: '登入已過期' }, 401);
+  if (!c.env.KV) return c.json({ error: '認證服務尚未完成設定（缺少 KV）' }, 503);
+
+  const rpInfo = getRPInfo(c);
+  if (!rpInfo) return c.json({ error: '不允許的來源網域' }, 403);
 
   const body = await c.req.json();
   const { response, deviceName } = body;
 
-  const expectedChallenge = c.env.KV ? await c.env.KV.get(`challenge:passkey:reg:${user.id}`) : null;
+  const expectedChallenge = await c.env.KV.get(`challenge:passkey:reg:${user.id}`);
   if (!expectedChallenge) {
     return c.json({ error: 'Passkey 註冊逾時，請重試' }, 400);
   }
 
-  const { rpID, origin } = getRPInfo(c);
-
   const verification = await verifyRegistrationResponse({
     response,
     expectedChallenge,
-    expectedOrigin: origin,
-    expectedRPID: rpID,
+    expectedOrigin: rpInfo.origin,
+    expectedRPID: rpInfo.rpID,
   });
 
   if (!verification.verified || !verification.registrationInfo) {
@@ -251,42 +355,44 @@ authRouter.post('/passkey/register-verify', async (c) => {
     userId: user.id,
     publicKey: isoBase64URL.fromBuffer(credential.publicKey),
     counter: credential.counter,
-    deviceName: deviceName || 'Touch ID / Face ID 裝置',
+    deviceName: String(deviceName || 'Touch ID / Face ID 裝置').trim().slice(0, 64),
     transports: response.response.transports ? JSON.stringify(response.response.transports) : null,
     createdAt: now,
     lastUsedAt: now,
   });
 
-  if (c.env.KV) {
-    await c.env.KV.delete(`challenge:passkey:reg:${user.id}`);
-  }
-
+  await c.env.KV.delete(`challenge:passkey:reg:${user.id}`);
   return c.json({ success: true, message: 'Passkey 綁定成功！' });
 });
 
 // 5. Passkey Authentication Options (1-Click Login)
 authRouter.post('/passkey/auth-options', async (c) => {
-  const { rpID } = getRPInfo(c);
-  const challengeId = generateRandomToken(16);
+  if (!c.env.KV) return c.json({ error: '認證服務尚未完成設定（缺少 KV）' }, 503);
+  const rpInfo = getRPInfo(c);
+  if (!rpInfo) return c.json({ error: '不允許的來源網域' }, 403);
 
+  const challengeId = generateRandomToken(16);
   const options = await generateAuthenticationOptions({
-    rpID,
+    rpID: rpInfo.rpID,
     userVerification: 'preferred',
   });
 
-  if (c.env.KV) {
-    await c.env.KV.put(`challenge:passkey:auth:${challengeId}`, options.challenge, { expirationTtl: 300 });
-  }
-
+  await c.env.KV.put(`challenge:passkey:auth:${challengeId}`, options.challenge, { expirationTtl: 300 });
   return c.json({ options, challengeId });
 });
 
 // 6. Passkey Authentication Verify
 authRouter.post('/passkey/auth-verify', async (c) => {
+  if (!c.env.KV || !c.env.SESSION_SECRET) {
+    return c.json({ error: '認證服務尚未完成設定' }, 503);
+  }
+  const rpInfo = getRPInfo(c);
+  if (!rpInfo) return c.json({ error: '不允許的來源網域' }, 403);
+
   const { response, challengeId } = await c.req.json();
   if (!challengeId) return c.json({ error: '無效的認證請求' }, 400);
 
-  const expectedChallenge = c.env.KV ? await c.env.KV.get(`challenge:passkey:auth:${challengeId}`) : null;
+  const expectedChallenge = await c.env.KV.get(`challenge:passkey:auth:${challengeId}`);
   if (!expectedChallenge) {
     return c.json({ error: '登入挑戰已逾時，請重試' }, 400);
   }
@@ -307,13 +413,11 @@ authRouter.post('/passkey/auth-verify', async (c) => {
     return c.json({ error: '用戶不存在' }, 400);
   }
 
-  const { rpID, origin } = getRPInfo(c);
-
   const verification = await verifyAuthenticationResponse({
     response,
     expectedChallenge,
-    expectedOrigin: origin,
-    expectedRPID: rpID,
+    expectedOrigin: rpInfo.origin,
+    expectedRPID: rpInfo.rpID,
     credential: {
       id: credRecord.id,
       publicKey: isoBase64URL.toBuffer(credRecord.publicKey),
@@ -334,9 +438,7 @@ authRouter.post('/passkey/auth-verify', async (c) => {
     })
     .where(eq(passkeyCredentials.id, credRecord.id));
 
-  if (c.env.KV) {
-    await c.env.KV.delete(`challenge:passkey:auth:${challengeId}`);
-  }
+  await c.env.KV.delete(`challenge:passkey:auth:${challengeId}`);
 
   const userSession: UserSession = {
     id: userRecord.id,
@@ -348,7 +450,7 @@ authRouter.post('/passkey/auth-verify', async (c) => {
   const sessionToken = await createSessionToken(userSession, c.env.SESSION_SECRET);
   setCookie(c, 'afterbuy_session', sessionToken, {
     httpOnly: true,
-    secure: !c.req.header('host')?.includes('localhost'),
+    secure: getCookieSecureFlag(c),
     sameSite: 'Lax',
     path: '/',
     maxAge: 60 * 60 * 24 * 30,
@@ -357,19 +459,29 @@ authRouter.post('/passkey/auth-verify', async (c) => {
   return c.json({ success: true, user: userSession });
 });
 
-// 7. Get Current User Session & Passkey devices
+// 7. Get Current User Session & Passkey devices (freshens calendarToken/isVip from DB)
 authRouter.get('/me', async (c) => {
   const sessionToken = getCookie(c, 'afterbuy_session');
-  if (!sessionToken) return c.json({ user: null });
+  if (!sessionToken || !c.env.SESSION_SECRET) return c.json({ user: null });
 
-  const user = await verifySessionToken(sessionToken, c.env.SESSION_SECRET);
-  if (!user) return c.json({ user: null });
+  const sessionUser = await verifySessionToken(sessionToken, c.env.SESSION_SECRET);
+  if (!sessionUser) return c.json({ user: null });
 
   const db = getDb(c.env.DB);
+  const userRecord = await db.select().from(users).where(eq(users.id, sessionUser.id)).get();
+  if (!userRecord) return c.json({ user: null });
+
+  const freshUser: UserSession = {
+    id: userRecord.id,
+    email: userRecord.email,
+    calendarToken: userRecord.calendarToken,
+    isVip: Boolean(userRecord.isVip),
+  };
+
   const allCreds = await db
     .select()
     .from(passkeyCredentials)
-    .where(eq(passkeyCredentials.userId, user.id))
+    .where(eq(passkeyCredentials.userId, freshUser.id))
     .all();
 
   const devices = allCreds.map(cred => ({
@@ -379,23 +491,20 @@ authRouter.get('/me', async (c) => {
     lastUsedAt: cred.lastUsedAt,
   }));
 
-  return c.json({ user, devices });
+  return c.json({ user: freshUser, devices });
 });
 
-// 8. Delete a Passkey Credential (SEC-03 Fixed: Scoped by userId to prevent IDOR)
+// 8. Delete a Passkey Credential (Scoped by userId to prevent IDOR)
 authRouter.delete('/passkey/:id', async (c) => {
-  const sessionToken = getCookie(c, 'afterbuy_session');
-  if (!sessionToken) return c.json({ error: '請先登入' }, 401);
-
-  const user = await verifySessionToken(sessionToken, c.env.SESSION_SECRET);
-  if (!user) return c.json({ error: '登入已過期' }, 401);
+  const auth = await getAuthenticatedSessionUser(c);
+  if (!auth.user) return c.json({ error: auth.error || '請先登入' }, (auth.status || 401) as 401 | 503);
 
   const credId = c.req.param('id');
   const db = getDb(c.env.DB);
 
   await db
     .delete(passkeyCredentials)
-    .where(and(eq(passkeyCredentials.id, credId), eq(passkeyCredentials.userId, user.id)))
+    .where(and(eq(passkeyCredentials.id, credId), eq(passkeyCredentials.userId, auth.user.id)))
     .run();
 
   return c.json({ success: true, message: 'Passkey 憑證已刪除' });
@@ -406,3 +515,4 @@ authRouter.post('/logout', async (c) => {
   deleteCookie(c, 'afterbuy_session', { path: '/' });
   return c.json({ success: true, message: '已安全登出' });
 });
+

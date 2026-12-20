@@ -56,17 +56,17 @@
 6. **字體系統與極速中英雙語系切換**：
   - **原生行動系統字體與等寬數字符號**：採用 iOS / Android 原生系統字型階層（San Francisco / Roboto / PingFang SC / 蘋方黑體），數字與日期全面啟用 `tabular-nums`，排版對齊穩定不再跳動，杜絕外包字型造成的網路阻塞與文字跳閃。
   - **雙語系支援**：原生支援繁體中文（`zh-TW`）與英文（`en`），頂部導覽列與設定頁一鍵切換，零依賴極致輕量，持久化記憶至 `localStorage`。
-6. **無密碼雙軌登入（Passwordless）**：
+7. **無密碼雙軌登入（Passwordless）**：
   - **Passkey**：支援 Face ID / Touch ID / Windows Hello 生物辨識一秒極速登入。
-  - **Email OTP**：6 位數一次性驗證碼，具備 Cloudflare KV 頻率限制（1 次/分、5 次/天）與新舊帳號自動 Provisioning。
-7. **常用耗材範本庫與版本更新通知（Preset Catalog & What's New）**：
+  - **Email OTP**：6 位數一次性驗證碼，具備 Cloudflare KV 頻率限制（1 次/分、5 次/天）、錯誤次數鎖定與新舊帳號自動 Provisioning。
+8. **常用耗材範本庫與版本更新通知（Preset Catalog & What's New）**：
   - **即時搜尋與分類耗材庫（Preset Catalog）**：內建台灣家庭常見生活耗材（含洗髮精／洗髮乳、好市多 150 顆 Kirkland 魚油、抽取式衛生紙、垃圾袋、洗衣膠囊、洗碗精、淨水濾芯、冷氣濾網、除濕盒、機車機油等），支援依名稱與備註即時搜尋，支援個人衛浴、廚房飲食、保健醫療、美妝保養等分類快速篩選，支援「一鍵直接加入」或「帶入表單微調」。洗髮精預設 60 天補貨週期，可依實際用量調整。
-  - **版本更新通知彈窗（What's New Modal）**：比照優質 App「這版新增」體驗，平滑彈出新功能重點摘要，並於設定頁提供回顧入口。
+  - **版本更新通知彈窗（What's New Modal）**：僅對已有舊版紀錄的回訪用戶自動彈出（避免打擾首次體驗的訪客），並於設定頁提供回顧入口。
   - **口腔清潔範本**：電動牙刷刷頭、普通牙刷、舌苔刷分為三個獨立項目，可各自設定更換週期與備品。預設 90 天是可調整的提醒設定，舌苔刷請依材質、原廠說明與磨損情形調整。
-8. **全覆蓋分階段通知管道與細緻偏好設定（Multi-Channel Alerts & Settings）**：
-  - **細緻化提醒偏好設定**：獨立提供「到期提醒」、「備品庫存提醒」、「用量提醒」三大開關，支援自訂派發時間（如每日 `09:00`）與預設更換前提醒天數（1 / 3 / 7 天）及有效期限提醒天數（3 / 7 / 14 / 30 天）。
+9. **全覆蓋分階段通知管道與細緻偏好設定（Multi-Channel Alerts & Settings）**：
+  - **細緻化提醒偏好設定**：獨立提供「到期提醒」、「備品庫存提醒」、「用量提醒」三大開關，共用單一每日派發時間（如每日 `09:00`），支援預設更換前提醒天數（1 / 3 / 7 天）及有效期限提醒天數（3 / 7 / 14 / 30 天）。
   - **Phase 1 (MVP)**：
-    - **PWA Web Push**：Service Worker 背景系統通知（桌面 / Android 原生支援；iOS 16.4+ 透過 Safari「分享 → 加入主畫面」即享系統鎖定螢幕橫幅）。
+    - **PWA Web Push**：Service Worker（`public/push-sw.js`）支援 `push` 與 `notificationclick` 背景系統通知（桌面 / Android 原生支援；iOS 16.4+ 透過 Safari「分享 → 加入主畫面」即享系統鎖定螢幕橫幅）。
     - **WebCal 日曆同步（推薦）**：RFC 5545 標準 `.ics` 訂閱流，透過穩定 `UID`、遞增 `SEQUENCE`、`STATUS:CANCELLED` 墓碑機制與 **Calendar Token 安全輪替**，確保 Apple/Google 日曆精準更新，零耗電且無舊事件殘留。
     - **Email 提醒**：每日晨間摘要與即將到期提醒。
   - **Phase 2 (VIP 加值)**：
@@ -252,5 +252,3 @@ pnpm db:migrate:david
 
 - 每次修改必須更新 [`CHANGELOG.md`](./CHANGELOG.md)（以日期 `## YYYY-MM-DD` 為標題，不使用版本號）。
 - 重大改進必須同步修訂本 [`README.md`](./README.md)。
-
-![](orca-paste-1788606547295-e1ba0bd0-214e-464b-88d7-f8fe451f0136.png)

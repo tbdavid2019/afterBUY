@@ -1,5 +1,6 @@
 import React from 'react';
 import { Sparkles, Check, X, ArrowRight } from 'lucide-react';
+import { useDialog } from '../hooks/useDialog.ts';
 
 interface VersionNoticeModalProps {
   isOpen: boolean;
@@ -16,12 +17,14 @@ export const VersionNoticeModal: React.FC<VersionNoticeModalProps> = ({
   onAction,
   actionLabel = '去逛逛範本庫',
 }) => {
-  if (!isOpen) return null;
-
   const handleDismiss = () => {
     localStorage.setItem('afterbuy_last_seen_date', CURRENT_APP_RELEASE_DATE);
     onClose();
   };
+
+  const { containerRef } = useDialog({ isOpen, onClose: handleDismiss });
+
+  if (!isOpen) return null;
 
   const handleAction = () => {
     localStorage.setItem('afterbuy_last_seen_date', CURRENT_APP_RELEASE_DATE);
@@ -49,8 +52,18 @@ export const VersionNoticeModal: React.FC<VersionNoticeModalProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm modal-backdrop-animate">
-      <div className="app-surface border border-[var(--app-border)] rounded-t-3xl sm:rounded-3xl w-full max-w-md flex flex-col shadow-2xl overflow-hidden sheet-content-animate sm:modal-content-animate">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm modal-backdrop-animate"
+      onClick={handleDismiss}
+    >
+      <div
+        ref={containerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="這版新增更新紀錄"
+        className="app-surface border border-[var(--app-border)] rounded-t-3xl sm:rounded-3xl w-full max-w-md flex flex-col shadow-2xl overflow-hidden sheet-content-animate sm:modal-content-animate"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Close Button top-right */}
         <div className="flex justify-end pt-3 pr-3">
           <button

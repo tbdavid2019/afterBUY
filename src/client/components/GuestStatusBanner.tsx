@@ -1,5 +1,5 @@
-import React from 'react';
-import { Fingerprint, Upload, AlertCircle } from 'lucide-react';
+import React, { useState } from 'react';
+import { Fingerprint, Upload, AlertCircle, ChevronDown, ChevronUp } from 'lucide-react';
 import { useTranslation } from '../i18n/index.tsx';
 
 interface Props {
@@ -17,32 +17,90 @@ interface Props {
 export function GuestStatusBanner({ signedIn, localCount, storageError, importMessage, importing, destination, onLogin, onImport, onRetrySave }: Props) {
   const { locale } = useTranslation();
   const zh = locale === 'zh-TW';
+  const [expanded, setExpanded] = useState(false);
+
   if (signedIn && localCount === 0 && !importMessage) return null;
+
+  const showDetails = expanded || Boolean(storageError) || Boolean(importMessage) || (signedIn && localCount > 0);
+
   return (
-    <section aria-label={zh ? '試用與資料儲存狀態' : 'Trial and storage status'} className="mb-4 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] p-4 text-[var(--app-text)]">
-      <h2 className="ui-section-title">
-        {signedIn ? (localCount > 0 ? (zh ? '試用物品尚未帶入帳號' : 'Trial items are still on this device') : (zh ? '試用物品已帶入帳號' : 'Trial items imported')) : (zh ? '目前為試用模式 · 尚未登入' : 'Trial mode · Not signed in')}
-      </h2>
-      <p className="ui-body mt-2">
-        {signedIn
-          ? (zh ? `本機有 ${localCount} 項自訂物品。帶入後會保留目前的週期、剩餘數量、備品與照片。示範物品不會帶入。` : `${localCount} custom items are stored locally. Import preserves their dates, remaining quantities, spare stock and photos. Demo items are excluded.`)
-          : (zh ? '物品與操作狀態會儲存在這個瀏覽器，重新整理後仍保留。尚未同步到帳號；換裝置或清除網站資料就無法取回。' : 'Items and changes are saved in this browser and survive a refresh. They are not synced to an account. They are unavailable on another device or after clearing site data.')}
-      </p>
-      {!signedIn && <p className="ui-meta mt-2 text-[var(--app-muted)]">{zh ? `已新增 ${localCount} 項自訂物品；登入／註冊後可帶入帳號。清單中的「示範」是範例資料。` : `${localCount} custom items added. Sign in or register to import them. Items marked “Demo” are examples.`}</p>}
-      {storageError && !signedIn && (
-        <div role="alert" className="mt-3 ui-body">
-          <p className="flex items-start gap-2"><AlertCircle className="w-5 h-5 shrink-0" />{zh ? `最新變更未成功儲存：${storageError} 請保留此頁並重試。` : 'Recent changes could not be saved. Keep this page open and retry.'}</p>
-          <button type="button" onClick={onRetrySave} className="app-control ui-button min-h-11 rounded-xl px-4 mt-2">{zh ? '重試本機儲存' : 'Retry local save'}</button>
+    <section
+      aria-label={zh ? '試用與資料儲存狀態' : 'Trial and storage status'}
+      className="mb-3 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] px-3.5 py-2.5 text-[var(--app-text)]"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setExpanded((prev) => !prev)}
+          aria-expanded={showDetails}
+          className="flex items-center gap-1.5 text-left min-w-0 flex-1 min-h-9"
+        >
+          <p className="text-sm font-semibold leading-snug text-[var(--app-text)] truncate">
+            {signedIn
+              ? (localCount > 0
+                  ? (zh ? `試用物品尚未帶入 (${localCount})` : `${localCount} trial items waiting to import`)
+                  : (zh ? '試用物品已帶入帳號' : 'Trial items imported'))
+              : (zh ? `試用模式 · 本機已存 ${localCount} 項自訂物品` : `Trial mode · ${localCount} saved locally`)}
+          </p>
+          {showDetails ? (
+            <ChevronUp className="w-4 h-4 shrink-0 text-[var(--app-muted)]" />
+          ) : (
+            <ChevronDown className="w-4 h-4 shrink-0 text-[var(--app-muted)]" />
+          )}
+        </button>
+
+        {!signedIn ? (
+          <button
+            type="button"
+            onClick={onLogin}
+            className="app-primary rounded-xl min-h-9 px-3 text-xs font-semibold flex items-center gap-1.5 shrink-0 tactile-press"
+          >
+            <Fingerprint className="w-3.5 h-3.5" />
+            <span>{zh ? '登入同步' : 'Sign in'}</span>
+          </button>
+        ) : localCount > 0 ? (
+          <button
+            type="button"
+            onClick={onImport}
+            disabled={importing || !destination}
+            className="app-primary rounded-xl min-h-9 px-3 text-xs font-semibold flex items-center gap-1.5 shrink-0 disabled:opacity-60 tactile-press"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>{zh ? (importing ? '帶入中…' : '帶入帳號') : (importing ? 'Importing…' : 'Import')}</span>
+          </button>
+        ) : null}
+      </div>
+
+      {showDetails && (
+        <div className="mt-2 pt-2 border-t border-[var(--app-border)]/70">
+          <p className="text-sm leading-relaxed text-[var(--app-muted)]">
+            {signedIn
+              ? (zh
+                  ? `本機有 ${localCount} 項自訂物品。帶入「${destination || '尚無可編輯空間'}」後會保留目前的週期、剩餘數量、備品與照片。示範物品不會帶入。`
+                  : `${localCount} custom items are stored locally. Importing to ${destination || 'an editable stock'} preserves their dates, quantities, spares and photos.`)
+              : (zh
+                  ? '物品與操作會儲存在此瀏覽器，重新整理仍保留，但尚未同步至帳號；換裝置或清除資料無法取回。清單中的「示範」為範例資料。'
+                  : 'Changes are saved in this browser across refreshes, but not synced to an account. Demo items are examples.')}
+          </p>
+          {storageError && !signedIn && (
+            <div role="alert" className="mt-2.5 text-sm text-rose-700 dark:text-rose-300">
+              <p className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                {zh ? `最新變更未成功儲存：${storageError} 請保留此頁並重試。` : 'Recent changes could not be saved. Keep this page open and retry.'}
+              </p>
+              <button
+                type="button"
+                onClick={onRetrySave}
+                className="app-control min-h-10 rounded-xl px-3.5 mt-2 text-xs font-semibold"
+              >
+                {zh ? '重試本機儲存' : 'Retry local save'}
+              </button>
+            </div>
+          )}
+          {importMessage && <p role="status" className="text-sm mt-2 text-[var(--app-text)]">{importMessage}</p>}
         </div>
       )}
-      {importMessage && <p role="status" className="ui-body mt-3">{importMessage}</p>}
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        {!signedIn ? (
-          <button type="button" onClick={onLogin} className="app-primary ui-button rounded-xl min-h-11 px-4 flex items-center gap-2"><Fingerprint className="w-5 h-5" />{zh ? '登入／註冊，保留試用物品' : 'Sign in / Register to keep your items'}</button>
-        ) : localCount > 0 && (
-          <button type="button" onClick={onImport} disabled={importing || !destination} className="app-primary ui-button rounded-xl min-h-11 px-4 flex items-center gap-2 disabled:opacity-60"><Upload className="w-5 h-5" />{zh ? (importing ? '正在帶入…' : `帶入「${destination || '尚無可編輯空間'}」`) : (importing ? 'Importing…' : `Import to ${destination || 'an editable stock'}`)}</button>
-        )}
-      </div>
     </section>
   );
 }
+

@@ -3,10 +3,11 @@ import { eq, and, or, isNull, gte } from 'drizzle-orm';
 import { HonoEnv } from '../types.ts';
 import { requireAuth } from '../middleware/auth.ts';
 import { getDb, users, items, stocks, stockMembers } from '../db/index.ts';
-import { computeNextDueDate } from '../../shared/lifecycle.ts';
+import { computeItemStatus } from '../../shared/lifecycle.ts';
 import { TrackingMode } from '../../shared/types.ts';
 import { generateRandomToken } from '../utils/auth.ts';
 import { addBusinessDays, businessDate } from '../../shared/date.ts';
+import { getAccessibleItemsForUser } from '../services/itemsService.ts';
 
 export const calendarRouter = new Hono<HonoEnv>();
 
@@ -32,43 +33,51 @@ calendarRouter.get('/:token.ics', async (c) => {
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
   const appOrigin = c.env.APP_ORIGIN || 'https://afterbuy.app';
   const nowIsoCompact = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
-  const todayStr = businessDate();
+  const now = new Date();
+  const todayStr = businessDate(now);
 
   // Check 1: User's All-in-One Calendar
   const user = await db.select().from(users).where(eq(users.calendarToken, token)).get();
   let calTitle = '補貨日記 - 全部生活備品';
   let targetItems: any[] = [];
   const stockNameMap = new Map<string, string>();
+  const deletedStockIds = new Set<string>();
 
   if (user) {
-    // Fetch all stocks user is member of
+    // Include active stocks AND stocks deleted within 30 days so tombstones emit STATUS:CANCELLED
     const memberships = await (db as any)
       .select({
         stockId: stockMembers.stockId,
         stockName: stocks.name,
+        deletedAt: stocks.deletedAt,
       })
       .from(stockMembers)
       .innerJoin(stocks, eq(stockMembers.stockId, stocks.id))
-      .where(and(eq(stockMembers.userId, user.id), isNull(stocks.deletedAt)))
+      .where(
+        and(
+          eq(stockMembers.userId, user.id),
+          or(isNull(stocks.deletedAt), gte(stocks.deletedAt, thirtyDaysAgo))
+        )
+      )
       .all();
 
-    const accessibleStockIds: string[] = memberships.map((m: any) => m.stockId);
-    memberships.forEach((m: any) => stockNameMap.set(m.stockId, m.stockName));
+    const accessibleStockIds: string[] = [];
+    for (const m of memberships) {
+      accessibleStockIds.push(m.stockId);
+      stockNameMap.set(m.stockId, m.stockName);
+      if (m.deletedAt) deletedStockIds.add(m.stockId);
+    }
 
-    const allItems = await db
-      .select()
-      .from(items)
-      .where(or(isNull(items.deletedAt), gte(items.deletedAt, thirtyDaysAgo)))
-      .all();
-
-    targetItems = allItems.filter((it) => {
-      if (it.stockId && accessibleStockIds.includes(it.stockId)) return true;
-      if (it.userId === user.id) return true;
-      return false;
+    targetItems = await getAccessibleItemsForUser(db, user.id, accessibleStockIds, {
+      includeDeletedSince: thirtyDaysAgo,
     });
   } else {
     // Check 2: Single Stock Calendar
-    const stock = await db.select().from(stocks).where(and(eq(stocks.calendarToken, token), isNull(stocks.deletedAt))).get();
+    const stock = await db
+      .select()
+      .from(stocks)
+      .where(and(eq(stocks.calendarToken, token), isNull(stocks.deletedAt)))
+      .get();
     if (!stock) {
       return c.text('401 Unauthorized: Invalid or revoked calendar token', 401);
     }
@@ -89,29 +98,47 @@ calendarRouter.get('/:token.ics', async (c) => {
   }
 
   const events = targetItems.map((item) => {
-    const nextDue = computeNextDueDate({
-      trackingMode: item.trackingMode as TrackingMode,
-      startDate: item.startDate,
-      cycleDays: item.cycleDays,
-      paoMonths: item.paoMonths,
-      expiryDate: item.expiryDate,
-      warrantyDate: item.warrantyDate,
-    });
+    const status = computeItemStatus(
+      {
+        trackingMode: item.trackingMode as TrackingMode,
+        startDate: item.startDate,
+        cycleDays: item.cycleDays,
+        paoMonths: item.paoMonths,
+        expiryDate: item.expiryDate,
+        warrantyDate: item.warrantyDate,
+        initialQuantity: item.initialQuantity,
+        currentQuantity: item.currentQuantity,
+        dailyUsage: item.dailyUsage,
+        quantityUnit: item.quantityUnit,
+        activeUnits: item.activeUnits,
+        activeUnitsData: item.activeUnitsData,
+        backupStock: item.backupStock,
+        minStockAlert: item.minStockAlert,
+        isStored: Boolean(item.isStored),
+        snoozeUntil: item.snoozeUntil,
+        updatedAt: item.updatedAt,
+        quantityUpdatedAt: item.quantityUpdatedAt,
+      },
+      now
+    );
 
     const isStoredInactive = Boolean(item.isStored) && item.trackingMode !== 'expiry' && item.trackingMode !== 'warranty';
     const isSnoozed = Boolean(item.snoozeUntil && item.snoozeUntil > todayStr);
-    const scheduledDate: string = isSnoozed && item.snoozeUntil ? item.snoozeUntil : nextDue;
+    const scheduledDate: string = isSnoozed && item.snoozeUntil ? item.snoozeUntil : status.nextDueDate;
     const dueDateFormatted = scheduledDate.replace(/-/g, '');
     // VALUE=DATE DTEND is exclusive. Keep a one-day event inclusive of its
     // scheduled Taiwan business date by ending at the following date.
     const endDateFormatted = addBusinessDays(scheduledDate, 1).replace(/-/g, '');
-    const isCancelled = Boolean(item.deletedAt) || isStoredInactive;
+    const isStockDeleted = Boolean(item.stockId && deletedStockIds.has(item.stockId));
+    const isCancelled = Boolean(item.deletedAt) || isStoredInactive || isStockDeleted;
     const sequence = isCancelled ? item.calendarSequence + 1 : item.calendarSequence;
 
     const actionText = item.trackingMode === 'warranty' ? '保固到期' : item.trackingMode === 'expiry' ? '有效期限' : '更換提醒';
     const safeName = sanitizeIcsText(item.name);
     const safeCategory = sanitizeIcsText(item.category);
-    const stockPrefix = item.stockId && stockNameMap.has(item.stockId) ? `[${sanitizeIcsText(stockNameMap.get(item.stockId)!)}] ` : '';
+    const rawStockName = item.stockId && stockNameMap.has(item.stockId) ? stockNameMap.get(item.stockId)! : '';
+    const safeStockName = rawStockName ? sanitizeIcsText(rawStockName) : '';
+    const stockPrefix = safeStockName ? `[${safeStockName}] ` : '';
 
     if (isCancelled) {
       return [
@@ -134,7 +161,7 @@ calendarRouter.get('/:token.ics', async (c) => {
       `DTSTART;VALUE=DATE:${dueDateFormatted}`,
       `DTEND;VALUE=DATE:${endDateFormatted}`,
       `SUMMARY:${isSnoozed ? '💤 延後提醒：' : '🔄 該換了：'}${stockPrefix}${safeName} (${actionText})`,
-      `DESCRIPTION:空間: ${stockPrefix.replace(/[\[\]\s]/g, '') || '家庭'}\\n類別: ${safeCategory}\\n目前備品庫存: ${item.backupStock}\\n前往 補貨日記 查看: ${appOrigin}`,
+      `DESCRIPTION:空間: ${safeStockName || '家庭'}\\n類別: ${safeCategory}\\n目前備品庫存: ${item.backupStock}\\n前往 補貨日記 查看: ${appOrigin}`,
       `SEQUENCE:${sequence}`,
       'STATUS:CONFIRMED',
       'BEGIN:VALARM',
@@ -152,7 +179,7 @@ calendarRouter.get('/:token.ics', async (c) => {
     'PRODID:-//afterBUY//Item Lifecycles//ZH-TW',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    `X-WR-CALNAME:${calTitle}`,
+    `X-WR-CALNAME:${sanitizeIcsText(calTitle)}`,
     'X-WR-CALDESC:自動同步生活用品、濾芯、牙刷週期與保固到期日',
     'X-WR-TIMEZONE:Asia/Taipei',
     ...events,
@@ -223,3 +250,4 @@ calendarRouter.post('/stocks/:id/rotate-token', requireAuth, async (c) => {
     calendarToken: newToken,
   });
 });
+

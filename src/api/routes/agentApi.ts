@@ -3,9 +3,17 @@ import { eq, and, isNull, desc } from 'drizzle-orm';
 import { HonoEnv } from '../types.ts';
 import { requireAuth } from '../middleware/auth.ts';
 import { getDb, items, itemHistory, stocks, stockMembers } from '../db/index.ts';
-import { computeItemStatus, computeNextDueDate, computeActiveUnitsStatus } from '../../shared/lifecycle.ts';
+import { computeItemStatus } from '../../shared/lifecycle.ts';
 import { businessDate } from '../../shared/date.ts';
-import { ItemCategory, TrackingMode, StockRole, ActiveUnitInstance } from '../../shared/types.ts';
+import { ItemCategory, TrackingMode } from '../../shared/types.ts';
+import {
+  applyUnitReplacement,
+  checkItemAccessStrict,
+  computeEnrichedItem,
+  getAccessibleItemsForUser,
+  getAccessibleStocksForUser,
+  normalizeActiveUnitsPayload,
+} from '../services/itemsService.ts';
 import { ensureUserDefaultStock } from './stocks.ts';
 import { ITEM_PRESETS } from '../../shared/presets.ts';
 
@@ -43,7 +51,7 @@ agentApiRouter.get('/openapi.json', (c) => {
     openapi: '3.1.0',
     info: {
       title: 'afterBUY Consumable & Inventory Management API',
-      version: '2026.10.07.1',
+      version: '2026.10.22.3',
       description:
         'RESTful API for AI Agents to manage home & personal consumables, interval replacement countdowns, warranty dates, and spare stock inventory.',
       contact: {
@@ -100,7 +108,7 @@ agentApiRouter.get('/openapi.json', (c) => {
             imageUrl: { type: 'string' },
             healthStatus: {
               type: 'string',
-              enum: ['normal', 'due_soon', 'overdue', 'stored', 'snoozed'],
+              enum: ['healthy', 'due_soon', 'overdue', 'out_of_stock', 'stored', 'snoozed'],
             },
             nextDueDate: { type: 'string', format: 'date' },
             remainingDays: { type: 'integer', example: 45 },
@@ -137,7 +145,7 @@ agentApiRouter.get('/openapi.json', (c) => {
                   'in_stock',
                   'needs_restock',
                   'quantity_depleted',
-                  'normal',
+                  'healthy',
                   'stored',
                   'snoozed',
                 ],
@@ -185,6 +193,18 @@ agentApiRouter.get('/openapi.json', (c) => {
               in: 'query',
               schema: { type: 'string', format: 'date' },
               description: 'Filter items expiring or due on or after YYYY-MM-DD',
+            },
+            {
+              name: 'startedBefore',
+              in: 'query',
+              schema: { type: 'string', format: 'date' },
+              description: 'Filter items started on or before YYYY-MM-DD',
+            },
+            {
+              name: 'startedAfter',
+              in: 'query',
+              schema: { type: 'string', format: 'date' },
+              description: 'Filter items started on or after YYYY-MM-DD',
             },
             {
               name: 'location',
@@ -449,25 +469,22 @@ agentApiRouter.get('/openapi.json', (c) => {
 agentApiRouter.use('/*', requireAuth);
 
 /**
- * Helper to enforce API key read/write scopes
+ * Helper to enforce API key read/write scopes (fail-closed for write access)
  */
 function checkApiKeyScope(apiKey: any, mode: 'read' | 'write'): boolean {
-  if (!apiKey || !apiKey.scopes) return true;
+  if (!apiKey) return true; // Cookie session auth
+  const raw = String(apiKey.scopes || '').toLowerCase();
+  const scopes = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  if (scopes.length === 0) return mode === 'read';
   if (mode === 'write') {
-    const raw = String(apiKey.scopes).toLowerCase();
-    const scopes = raw.split(',').map((s) => s.trim());
-    if (scopes.includes('read') && !scopes.includes('write') && !scopes.includes('*') && !scopes.includes('all')) {
-      return false;
-    }
-    if (scopes.includes('read_only')) {
-      return false;
-    }
+    if (scopes.includes('read_only')) return false;
+    return scopes.includes('write') || scopes.includes('read_write') || scopes.includes('*') || scopes.includes('all');
   }
-  return true;
+  return scopes.includes('read') || scopes.includes('read_only') || scopes.includes('read_write') || scopes.includes('write') || scopes.includes('*') || scopes.includes('all');
 }
 
 /**
- * Helper to check item ownership & stock boundary with action-level RBAC enforcement
+ * Helper to check item ownership & stock boundary with strict action-level RBAC enforcement
  */
 async function checkAgentItemAccess(
   db: any,
@@ -476,52 +493,7 @@ async function checkAgentItemAccess(
   scopedStockId?: string | null,
   requiredAction: 'view' | 'edit' | 'delete' = 'view'
 ): Promise<{ item: any; error?: string; status: number }> {
-  const item = await db
-    .select()
-    .from(items)
-    .where(and(eq(items.id, itemId), isNull(items.deletedAt)))
-    .get();
-
-  if (!item) {
-    return { item: null, error: '找不到該物品或該物品已被刪除', status: 404 };
-  }
-
-  // If API key is scoped to a specific stock, ensure item matches
-  if (scopedStockId && item.stockId !== scopedStockId) {
-    return { item: null, error: '無權限存取該空間的物品', status: 403 };
-  }
-
-  // Check user membership and role in stock
-  if (item.stockId) {
-    const member = await db
-      .select()
-      .from(stockMembers)
-      .where(and(eq(stockMembers.stockId, item.stockId), eq(stockMembers.userId, userId)))
-      .get();
-
-    if (!member) {
-      if (item.userId !== userId && item.createdByUserId !== userId) {
-        return { item: null, error: '無權限存取此空間物品', status: 403 };
-      }
-    } else {
-      const role = member.role as StockRole;
-      if (requiredAction === 'edit' && role === 'viewer') {
-        return { item: null, error: '僅檢視者角色無權編輯或更換此空間物品', status: 403 };
-      }
-      if (requiredAction === 'delete') {
-        if (role === 'viewer') {
-          return { item: null, error: '僅檢視者角色無權刪除此空間物品', status: 403 };
-        }
-        if (role === 'member' && item.createdByUserId !== userId && item.userId !== userId) {
-          return { item: null, error: '一般成員僅能刪除自己建立的物品', status: 403 };
-        }
-      }
-    }
-  } else if (item.userId !== userId && item.createdByUserId !== userId) {
-    return { item: null, error: '無權限存取此物品', status: 403 };
-  }
-
-  return { item, status: 200 };
+  return checkItemAccessStrict(db, itemId, userId, requiredAction, scopedStockId);
 }
 
 /**
@@ -539,7 +511,8 @@ agentApiRouter.get('/items', async (c) => {
   const statusFilter = c.req.query('status') || 'all';
   const stockStatusFilter = c.req.query('stockStatus');
   const customDueDaysRaw = c.req.query('dueWithinDays');
-  const customDueDays = customDueDaysRaw ? parseInt(customDueDaysRaw, 10) : null;
+  const parsedDueDays = customDueDaysRaw !== undefined ? parseInt(customDueDaysRaw, 10) : NaN;
+  const customDueDays = Number.isFinite(parsedDueDays) && parsedDueDays >= 0 ? parsedDueDays : null;
   const categoryFilter = c.req.query('category');
   const trackingModeFilter = c.req.query('trackingMode');
   const isStoredParam = c.req.query('isStored');
@@ -556,14 +529,7 @@ agentApiRouter.get('/items', async (c) => {
   const offsetParam = parseInt(c.req.query('offset') || '0', 10);
   const offset = isNaN(offsetParam) ? 0 : Math.max(0, offsetParam);
 
-  const myMemberships = await (db as any)
-    .select({ stockId: stockMembers.stockId })
-    .from(stockMembers)
-    .innerJoin(stocks, eq(stockMembers.stockId, stocks.id))
-    .where(and(eq(stockMembers.userId, user.id), isNull(stocks.deletedAt)))
-    .all();
-
-  const accessibleStockIds: string[] = myMemberships.map((m: any) => m.stockId);
+  const { stockIds: accessibleStockIds, stockMetaMap } = await getAccessibleStocksForUser(db, user.id);
 
   // Validate stock filter & apiKey scope (prevent IDOR or cross-tenant leakage)
   let targetStockId: string | undefined;
@@ -579,20 +545,8 @@ agentApiRouter.get('/items', async (c) => {
     targetStockId = requestedStockId;
   }
 
-  let rawItems = await (db as any)
-    .select()
-    .from(items)
-    .where(isNull(items.deletedAt))
-    .all();
-
-  // Filter items user can access
-  rawItems = rawItems.filter((i: any) => {
-    const isAccessible = i.stockId ? accessibleStockIds.includes(i.stockId) : i.userId === user.id;
-    if (!isAccessible) return false;
-    if (targetStockId) {
-      return i.stockId === targetStockId;
-    }
-    return true;
+  const rawItems = await getAccessibleItemsForUser(db, user.id, accessibleStockIds, {
+    stockId: targetStockId,
   });
 
   const now = new Date();
@@ -610,25 +564,14 @@ agentApiRouter.get('/items', async (c) => {
   };
 
   const processed = rawItems.map((raw: any) => {
-    let parsedActiveUnits: ActiveUnitInstance[] | null = null;
-    if (raw.activeUnitsData) {
-      try {
-        parsedActiveUnits = typeof raw.activeUnitsData === 'string' ? JSON.parse(raw.activeUnitsData) : raw.activeUnitsData;
-      } catch {
-        parsedActiveUnits = null;
-      }
-    }
-    if (parsedActiveUnits && parsedActiveUnits.length > 0) {
-      parsedActiveUnits = computeActiveUnitsStatus({ ...raw, activeUnitsData: parsedActiveUnits }, now);
-    }
-    const status = computeItemStatus({ ...raw, activeUnitsData: parsedActiveUnits }, now);
-    const isOverdue = status.healthStatus === 'overdue';
-    const isDueToday = !raw.isStored && status.remainingDays === 0;
-    const isDueSoon = status.healthStatus === 'due_soon';
+    const enriched = computeEnrichedItem(raw, now, raw.stockId ? stockMetaMap.get(raw.stockId) : undefined);
+    const isOverdue = enriched.healthStatus === 'overdue';
+    const isDueToday = !enriched.isStored && enriched.remainingDays === 0;
+    const isDueSoon = enriched.healthStatus === 'due_soon';
     const isLowStock = raw.backupStock < raw.minStockAlert;
     const isOutOfStock = raw.backupStock === 0;
     const hasInStock = raw.backupStock > 0;
-    const isQuantityDepleted = raw.trackingMode === 'quantity' && (status.remainingQuantity ?? raw.currentQuantity ?? 0) === 0;
+    const isQuantityDepleted = raw.trackingMode === 'quantity' && (enriched.remainingQuantity ?? raw.currentQuantity ?? 0) === 0;
     const needsRestock = isLowStock || isQuantityDepleted;
     const isStored = Boolean(raw.isStored);
 
@@ -644,42 +587,10 @@ agentApiRouter.get('/items', async (c) => {
     if (isStored) summary.stored++;
 
     return {
-      id: raw.id,
-      stockId: raw.stockId,
-      name: raw.name,
-      category: raw.category,
-      trackingMode: raw.trackingMode,
-      cycleDays: raw.cycleDays,
-      startDate: raw.startDate,
-      paoMonths: raw.paoMonths,
-      expiryDate: raw.expiryDate,
-      warrantyDate: raw.warrantyDate,
-      initialQuantity: raw.initialQuantity,
-      currentQuantity: status.remainingQuantity ?? raw.currentQuantity,
-      dailyUsage: raw.dailyUsage,
-      quantityUnit: raw.quantityUnit,
+      ...enriched,
+      currentQuantity: enriched.remainingQuantity ?? raw.currentQuantity,
       activeUnits: raw.activeUnits ?? 1,
-      activeUnitsData: parsedActiveUnits,
-      backupStock: raw.backupStock,
-      minStockAlert: raw.minStockAlert,
-      price: raw.price,
-      specModel: raw.specModel,
-      location: raw.location,
-      isStored,
-      notes: raw.notes,
-      imageUrl: raw.imageUrl,
-      createdAt: raw.createdAt,
-      updatedAt: raw.updatedAt,
-      // Computed status fields
-      healthStatus: status.healthStatus,
-      nextDueDate: status.nextDueDate,
-      totalDays: status.totalDays,
-      elapsedDays: status.elapsedDays,
-      daysUntilStart: status.daysUntilStart,
-      remainingDays: status.remainingDays,
-      percentageRemaining: status.percentageRemaining,
       needsRestock,
-      burnRate: status.burnRate,
       isDueToday,
       isOutOfStock,
       isQuantityDepleted,
@@ -762,7 +673,7 @@ agentApiRouter.get('/items', async (c) => {
   } else if (statusFilter === 'quantity_depleted' || statusFilter === 'empty') {
     filtered = filtered.filter((i) => i.isQuantityDepleted);
   } else if (statusFilter === 'normal' || statusFilter === 'healthy') {
-    filtered = filtered.filter((i) => i.healthStatus === 'normal' || i.healthStatus === 'healthy');
+    filtered = filtered.filter((i) => i.healthStatus === 'healthy');
   } else if (statusFilter === 'stored') {
     filtered = filtered.filter((i) => i.isStored);
   } else if (statusFilter === 'snoozed') {
@@ -844,10 +755,9 @@ agentApiRouter.post('/items', async (c) => {
   const trackingMode = (body.trackingMode || matchedPreset?.trackingMode || 'cycle') as TrackingMode;
 
   // Resolve target stock space
-  let targetStockId = apiKey?.stockId || body.stockId;
+  let targetStockId: string = apiKey?.stockId || body.stockId;
   if (!targetStockId) {
-    const defaultStock = await ensureUserDefaultStock(db, user);
-    targetStockId = defaultStock.id;
+    targetStockId = await ensureUserDefaultStock(db, user);
   }
 
   // Verify stock membership
@@ -914,6 +824,12 @@ agentApiRouter.post('/items', async (c) => {
   const notes = body.notes?.trim() || matchedPreset?.notes || null;
   const imageUrl = body.imageUrl?.trim() || matchedPreset?.imageUrl || null;
 
+  const normalizedUnits = normalizeActiveUnitsPayload(
+    body.activeUnitsData,
+    startDate,
+    body.activeUnits
+  );
+
   const newItemData = {
     id,
     stockId: targetStockId,
@@ -923,7 +839,7 @@ agentApiRouter.post('/items', async (c) => {
     category,
     trackingMode,
     cycleDays,
-    startDate,
+    startDate: normalizedUnits.earliestStartDate,
     paoMonths,
     expiryDate: trackingMode === 'expiry' ? body.expiryDate || null : null,
     warrantyDate: trackingMode === 'warranty' ? body.warrantyDate || null : null,
@@ -931,8 +847,9 @@ agentApiRouter.post('/items', async (c) => {
     currentQuantity,
     dailyUsage,
     quantityUnit,
-    activeUnits: Math.min(30, Math.max(1, Math.floor(Number(body.activeUnits) || 1))),
-    backupStock: Number(body.backupStock) || 0,
+    activeUnits: normalizedUnits.activeUnits,
+    activeUnitsData: normalizedUnits.activeUnitsDataJson,
+    backupStock: Math.max(0, Math.floor(Number(body.backupStock) || 0)),
     minStockAlert,
     price,
     specModel,
@@ -940,6 +857,7 @@ agentApiRouter.post('/items', async (c) => {
     isStored: body.isStored ? 1 : 0,
     notes,
     imageUrl,
+    calendarSequence: 0,
     createdAt: now,
     updatedAt: now,
     quantityUpdatedAt: now,
@@ -947,7 +865,7 @@ agentApiRouter.post('/items', async (c) => {
 
   await db.insert(items).values(newItemData);
 
-  const status = computeItemStatus(newItemData, new Date());
+  const status = computeItemStatus({ ...newItemData, isStored: Boolean(newItemData.isStored) }, new Date());
   return c.json(
     {
       item: {
@@ -1027,7 +945,10 @@ agentApiRouter.patch('/items/:id', async (c) => {
     return c.json({ error: '無效的 JSON 請求內容' }, 400);
   }
 
-  const updates: Record<string, any> = { updatedAt: new Date().toISOString() };
+  const updates: Record<string, any> = {
+    calendarSequence: item.calendarSequence + 1,
+    updatedAt: new Date().toISOString(),
+  };
 
   if (body.name !== undefined) updates.name = body.name.trim();
   if (body.category !== undefined) updates.category = body.category;
@@ -1059,7 +980,7 @@ agentApiRouter.patch('/items/:id', async (c) => {
   await db.update(items).set(updates).where(eq(items.id, itemId));
 
   const updatedItem = { ...item, ...updates };
-  const status = computeItemStatus(updatedItem, new Date());
+  const status = computeItemStatus({ ...updatedItem, isStored: Boolean(updatedItem.isStored) }, new Date());
 
   return c.json({
     item: {
@@ -1121,6 +1042,9 @@ agentApiRouter.post('/items/:id/replace', async (c) => {
     return c.json({ error: access.error }, access.status as any);
   }
   const item = access.item;
+  if (item.isStored || (item.trackingMode !== 'cycle' && item.trackingMode !== 'pao' && item.trackingMode !== 'quantity')) {
+    return c.json({ error: '只有啟用中的週期、開封保存期或數量耗用物品可以標記更換' }, 400);
+  }
   const body = await c.req.json<{ unitId?: string }>().catch(() => ({ unitId: undefined }));
   const todayStr = businessDate();
   const now = new Date().toISOString();
@@ -1134,57 +1058,21 @@ agentApiRouter.post('/items/:id/replace', async (c) => {
     stockDeducted = true;
   }
 
-  let existingUnits: ActiveUnitInstance[] = [];
-  if (item.activeUnitsData) {
-    try {
-      existingUnits = typeof item.activeUnitsData === 'string' ? JSON.parse(item.activeUnitsData) : item.activeUnitsData;
-    } catch {
-      existingUnits = [];
-    }
-  }
-
-  // If quantity mode, reset current quantity only if single-unit item
-  const isMultiUnit = Array.isArray(existingUnits) && existingUnits.length > 1;
+  const unitResult = applyUnitReplacement(item.activeUnitsData, body?.unitId, todayStr);
   const resetQty = item.trackingMode === 'quantity'
-    ? (isMultiUnit ? item.currentQuantity : (item.initialQuantity || item.currentQuantity))
+    ? (unitResult.isMultiUnit ? item.currentQuantity : (item.initialQuantity || item.currentQuantity))
     : item.currentQuantity;
 
-  let replacedUnitLabel: string | null = null;
-  let updatedUnitsDataStr: string | null = item.activeUnitsData;
-  let newStartDate = todayStr;
-
-  if (Array.isArray(existingUnits) && existingUnits.length > 0) {
-    let targetIndex = -1;
-    if (body?.unitId) {
-      targetIndex = existingUnits.findIndex((u) => u.id === body.unitId);
-    }
-    if (targetIndex === -1) {
-      const sortedWithIndex = existingUnits.map((u, i) => ({ u, i })).sort((a, b) => (a.u.startDate || '').localeCompare(b.u.startDate || ''));
-      targetIndex = sortedWithIndex[0]?.i ?? -1;
-    }
-
-    if (targetIndex !== -1) {
-      replacedUnitLabel = existingUnits[targetIndex].label;
-      existingUnits[targetIndex] = {
-        ...existingUnits[targetIndex],
-        startDate: todayStr,
-      };
-      updatedUnitsDataStr = JSON.stringify(existingUnits);
-      const sortedDates = existingUnits.map((u) => u.startDate).sort();
-      newStartDate = sortedDates[0] || todayStr;
-    }
-  }
-
-  // Atomically update item and insert replacement history
   await db
     .update(items)
     .set({
-      startDate: newStartDate,
+      startDate: unitResult.newStartDate,
       backupStock: newBackupStock,
       currentQuantity: resetQty,
-      activeUnitsData: updatedUnitsDataStr,
+      activeUnitsData: unitResult.units.length > 0 ? unitResult.updatedUnitsDataJson : item.activeUnitsData,
       isStored: 0,
       snoozeUntil: null,
+      calendarSequence: item.calendarSequence + 1,
       updatedAt: now,
       quantityUpdatedAt: now,
     })
@@ -1198,24 +1086,25 @@ agentApiRouter.post('/items/:id/replace', async (c) => {
     replacedAt: now,
     previousStartDate: item.startDate,
     stockAfterReplace: newBackupStock,
-    notes: replacedUnitLabel
-      ? `透過 AI Agent 換新【${replacedUnitLabel}】（備品扣減 1）`
+    notes: unitResult.replacedUnitLabel
+      ? `透過 AI Agent 換新【${unitResult.replacedUnitLabel}】（備品扣減 1）`
       : (stockDeducted ? '透過 AI Agent 記錄「今天已換」並自動扣減備品' : '透過 AI Agent 記錄「今天已換」（備品為 0 無法扣減）'),
   });
 
   const updatedItem = {
     ...item,
-    startDate: newStartDate,
+    startDate: unitResult.newStartDate,
     backupStock: newBackupStock,
     currentQuantity: resetQty,
-    activeUnitsData: existingUnits.length > 0 ? existingUnits : null,
+    activeUnitsData: unitResult.units.length > 0 ? unitResult.units : null,
     isStored: 0,
     snoozeUntil: null,
+    calendarSequence: item.calendarSequence + 1,
     updatedAt: now,
     quantityUpdatedAt: now,
   };
 
-  const status = computeItemStatus(updatedItem, new Date());
+  const status = computeItemStatus({ ...updatedItem, isStored: false }, new Date());
 
   return c.json({
     success: true,
@@ -1251,6 +1140,9 @@ agentApiRouter.post('/items/:id/consume', async (c) => {
     return c.json({ error: access.error }, access.status as any);
   }
   const item = access.item;
+  if (item.isStored || item.trackingMode !== 'quantity') {
+    return c.json({ error: '只有啟用中的數量耗用物品可以記錄耗用' }, 400);
+  }
 
   let body: { amount?: number; count?: number } = {};
   try {
@@ -1264,7 +1156,7 @@ agentApiRouter.post('/items/:id/consume', async (c) => {
   const requestedAmount = typeof rawQty === 'number' && rawQty > 0 ? rawQty : defaultAmount;
 
   const now = new Date();
-  const currentStatus = computeItemStatus(item, now);
+  const currentStatus = computeItemStatus({ ...item, isStored: Boolean(item.isStored) }, now);
   const currentAvailable = currentStatus.remainingQuantity ?? item.initialQuantity ?? 0;
   const actualDeducted = Math.min(currentAvailable, requestedAmount);
   const newQuantity = Math.max(0, Math.round((currentAvailable - actualDeducted) * 100) / 100);
@@ -1274,13 +1166,14 @@ agentApiRouter.post('/items/:id/consume', async (c) => {
     .update(items)
     .set({
       currentQuantity: newQuantity,
+      calendarSequence: item.calendarSequence + 1,
       quantityUpdatedAt: nowIso,
       updatedAt: nowIso,
     })
     .where(eq(items.id, itemId));
 
   const updatedItem = { ...item, currentQuantity: newQuantity, quantityUpdatedAt: nowIso, updatedAt: nowIso };
-  const status = computeItemStatus(updatedItem, new Date());
+  const status = computeItemStatus({ ...updatedItem, isStored: Boolean(updatedItem.isStored) }, new Date());
 
   return c.json({
     success: true,

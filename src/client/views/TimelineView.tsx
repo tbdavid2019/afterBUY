@@ -139,12 +139,13 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
     return startEventsInCurrentMonth.reduce((acc, curr) => acc + (curr.item.price || 0), 0);
   }, [startEventsInCurrentMonth]);
 
-  // Navigation handlers for month
+  // Navigation handlers for month (keep selectedDate aligned with displayed month)
   const handlePrevMonth = () => {
     const [y, m] = currentMonth.split('-').map(Number);
     const prev = new Date(Date.UTC(y, m - 2, 1));
     const nextStr = `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, '0')}`;
     setCurrentMonth(nextStr);
+    setSelectedDate(nextStr === todayMonthStr ? todayStr : `${nextStr}-01`);
   };
 
   const handleNextMonth = () => {
@@ -152,6 +153,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
     const next = new Date(Date.UTC(y, m, 1));
     const nextStr = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`;
     setCurrentMonth(nextStr);
+    setSelectedDate(nextStr === todayMonthStr ? todayStr : `${nextStr}-01`);
   };
 
   const handleGoToday = () => {
@@ -176,10 +178,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
     return (parsedToday.getUTCDay() + 6) % 7;
   }, [todayStr]);
 
-  // Events for selected day (respects filterMode, or falls back to all events if filtered is empty)
-  const selectedDayFilteredEvents = eventsByDate.get(selectedDate) || [];
-  const selectedDayAllEvents = allEventsByDate.get(selectedDate) || [];
-  const selectedDayEvents = selectedDayFilteredEvents.length > 0 ? selectedDayFilteredEvents : (filterMode === 'all' ? [] : selectedDayAllEvents);
+  // Events for selected day (strictly respects active filterMode)
+  const selectedDayEvents = eventsByDate.get(selectedDate) || [];
 
   // Helper for status dot
   const getStatusColor = (item: ItemResponse) => {

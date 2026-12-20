@@ -60,6 +60,7 @@ export const requireAuth = createMiddleware<HonoEnv>(async (c, next) => {
       c.set('user', {
         id: userRecord.id,
         email: userRecord.email,
+        calendarToken: userRecord.calendarToken,
         isVip: Boolean(userRecord.isVip),
       });
       c.set('apiKey', keyRecord);
@@ -71,6 +72,9 @@ export const requireAuth = createMiddleware<HonoEnv>(async (c, next) => {
   // 2. Check Cookie Session Token
   const sessionToken = getCookie(c, 'afterbuy_session');
   if (sessionToken) {
+    if (!c.env.SESSION_SECRET) {
+      return c.json({ error: '伺服器未設定 SESSION_SECRET' }, 503);
+    }
     const user = await verifySessionToken(sessionToken, c.env.SESSION_SECRET);
     if (user) {
       c.set('user', user);

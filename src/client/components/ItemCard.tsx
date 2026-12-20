@@ -318,7 +318,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
           ) : dateOnly ? (
             <div className="space-y-1">
               <div className="flex items-baseline justify-between gap-1">
-                <span className={`text-[13px] sm:text-sm font-bold whitespace-nowrap tabular-nums ${item.remainingDays < 0 ? 'text-rose-600' : item.remainingDays <= 30 ? 'text-[#A9471D] dark:text-amber-300' : 'text-[var(--app-text)]'}`}>
+                <span className={`text-[13px] sm:text-sm font-bold whitespace-nowrap tabular-nums ${item.remainingDays < 0 ? 'text-rose-700 dark:text-rose-400' : item.remainingDays <= 30 ? 'text-[#A9471D] dark:text-amber-300' : 'text-[var(--app-text)]'}`}>
                   {item.remainingDays < 0 ? `逾期 ${Math.abs(item.remainingDays)} 天` : `剩餘 ${item.remainingDays} 天`}
                 </span>
                 <span className="text-xs font-semibold text-[var(--app-muted)] whitespace-nowrap tabular-nums">
@@ -773,7 +773,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
           >
             <Minus className="h-4 w-4" />
           </button>
-          <span className={`text-sm sm:text-base font-black tabular-nums min-w-7 text-center px-1 ${item.backupStock === 0 ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--app-text)]'}`}>
+          <span className={`text-sm sm:text-base font-black tabular-nums min-w-7 text-center px-1 ${item.backupStock === 0 ? 'text-rose-700 dark:text-rose-400' : 'text-[var(--app-text)]'}`}>
             {item.backupStock}
           </span>
           <button
@@ -895,8 +895,8 @@ export const ItemCard: React.FC<ItemCardProps> = ({
                     className="absolute bottom-12 right-0 z-30 w-36 overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] py-1.5 shadow-lg popover-animate text-sm font-medium"
                     style={{ '--transform-origin': 'bottom right' } as React.CSSProperties}
                   >
-                    <button type="button" onClick={(event) => { event.stopPropagation(); setShowMenu(false); void runAction(() => onSnooze(item.id, 3), '提醒已延後 3 天'); }} className="min-h-10 w-full px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]">延後 3 天</button>
-                    <button type="button" onClick={(event) => { event.stopPropagation(); setShowMenu(false); void runAction(() => onSnooze(item.id, 7), '提醒已延後 7 天'); }} className="min-h-10 w-full px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]">延後 7 天</button>
+                    <button type="button" onClick={(event) => { event.stopPropagation(); setShowSnoozeMenu(false); void runAction(() => onSnooze(item.id, 3), '提醒已延後 3 天'); }} className="min-h-10 w-full px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]">延後 3 天</button>
+                    <button type="button" onClick={(event) => { event.stopPropagation(); setShowSnoozeMenu(false); void runAction(() => onSnooze(item.id, 7), '提醒已延後 7 天'); }} className="min-h-10 w-full px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]">延後 7 天</button>
                   </div>
                 )}
               </div>

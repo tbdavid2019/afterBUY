@@ -50,6 +50,34 @@
       "when": 1791352710052,
       "tag": "0006_narrow_patch",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1791768180000,
+      "tag": "0007_active_units",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1791768181000,
+      "tag": "0008_active_units_data",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1791768182000,
+      "tag": "0009_quantity_updated_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797763747000,
+      "tag": "0010_indexes_and_constraints",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,44 @@
 
 ---
 
+## 2026-12-20
+
+### Security
+- **認證與密鑰 fail-closed 加固**：移除 `SESSION_SECRET` 與 `CRON_SECRET` 之硬編碼預設 fallback；`POST /api/auth/otp/send` 與 `/otp/verify` 改為在缺少 `KV` 或 `SESSION_SECRET` 時回傳 `503`（杜絕 OTP 驗證繞過），OTP 雜湊升級為 HMAC-SHA256 並加入 5 次錯誤鎖定，Resend 失敗回傳 `502` 且不扣除每日配額。
+- **WebAuthn 與 CORS 白名單收斂**：`getRPInfo` 改用嚴格 allowlist 驗證 `origin` 與 `rpID`；`src/api/index.ts` 移除寬鬆 `endsWith`/`includes` 網域比對，僅允許設定之 `APP_ORIGIN`、受信任正式網域與本機 HTTP 來源。
+- **RBAC 與多租戶權限修復**：共享倉庫成員移出後不再保留建立者 fallback `owner` 權限；`PUT /api/stocks/:id/members/:memberUserId/role` 阻擋 `admin` 變更 `owner` 或其他 `admin`；`POST /api/items/:id/undo-replace` 改由伺服器端歷史紀錄推導還原庫存並排除補貨紀錄。
+- **API Key、Upload 與 Push 安全加固**：`apiKeys` 驗證允許之 scopes 且寫入權限改為 fail-closed；`upload.ts` 改用分塊 `bytesToBase64`（修正大圖 stack overflow）、加入 JPEG/PNG/WEBP/GIF magic bytes 檢查並限制 `/api/media/*` 僅能讀取 `photos/` 前綴；`POST /api/notifications/push-subscribe` 阻擋跨帳號 endpoint 劫持並強制 HTTPS。
+- **其他防護**：`app.onError` 不再向用戶端洩露 500 內部錯誤細節；`isSafeImageUrl` 驗證 `imageUrl` 協定；`X-WR-CALNAME` 套用 `sanitizeIcsText` 修正 CRLF 注入風險；`/mcp` 補回 JSON-RPC `id`。
+
+### Fixed
+- **關鍵崩潰與前後端契約修復**：
+  - 修正 `POST /api/v1/items` 對回傳字串的 `ensureUserDefaultStock` 誤取 `.id` 導致必然失敗。
+  - 修正 `POST /api/stocks/join` 回傳結構（補上完整 `stock` 物件並相容既有欄位），解決 `?joinStock=` 與加入彈窗崩潰。
+  - 修正 `App.tsx` `visibilitychange`/60 秒輪詢 stale closure 將選定倉庫洗回 `'all'`、`importGuestItems` 漏傳 `activeUnitsData` 與 `base64` 嚴格比對、訪客 `batchReplace` 未清 `snoozeUntil`、`BatchPhotoModal` 忽略 `currentStockId`、`GET /api/auth/me` 讀取最新 `calendarToken` 與 `isVip`。
+  - 修正 `ItemCard.tsx` 清單模式延後 3/7 天誤呼叫 `setShowMenu(false)` 導致選單卡死。
+  - 修正 `App.tsx` Undo Toast 在 `sm+` 視窗遮擋底部 `Navbar` 並動態顯示有無備品扣減文案。
+  - 修正 `TimelineView.tsx` 切換月份同步更新 `selectedDate` 且篩選為空時不再錯誤回退顯示全部事件。
+  - 修正 `lifecycle.ts` PAO 月底溢位（如 `2026-01-31` + 1 個月 → `2026-02-28`）與 `parseBusinessDate` 日期有效性檢查。
+  - 修正 `agentApi.ts` 補齊 `calendarSequence` 遞增、`consume`/`replace` 狀態防護、`dueWithinDays` `NaN` 處理、初始化 `activeUnitsData`、移除不存在的 `burnRate` 與 `'normal'` 狀態。
+  - 修正 `calendar.ts` 完整支援 `quantity` 模式／`activeUnitsData`、保留空間名稱空白並為 30 天內解散倉庫的物品輸出 `STATUS:CANCELLED`。
+  - 修正 `notifications.ts` 尊重 `preferredHour` 與 `warningDayOf`、複用 `computeItemStatus` 校正數量，並於缺 VAPID 金鑰時回傳 `503`；新增 `public/push-sw.js` 並在 `vite.config.ts` 透過 `importScripts` 掛載 `push` / `notificationclick` 事件。
+  - 修正 `stocks.ts` 原子化 `transfer-ownership` / `DELETE /:id` / 邀請碼 `usedCount` 遞增與 `COUNT(*)` 統計，提高邀請碼熵值並修正簡體錯字。
+  - 修正 `drizzle/migrations/meta/_journal.json` 補登 `0007`–`0009` 遷移，並新增 `0010_indexes_and_constraints.sql` 複合索引與 `stock_members(stock_id, user_id)` 唯一約束；`schema.ts` 同步索引並將 `initialQuantity`/`currentQuantity` 調整為 `real`。
+  - 修正 `src/client/api.ts` 型別契約，清除全站 TypeScript 錯誤（17 → 0）。
+
+### Changed
+- **後端架構收斂**：新增 `src/api/services/itemsService.ts`，抽出租戶隔離 SQL 查詢 `getAccessibleItemsForUser`（消除 `items`/`agentApi`/`calendar` 跨租戶全表掃描，並批次預載 `notifications` 排程資料消除 O(U×I) 查詢風暴）、嚴格 RBAC 與 `activeUnitsData` 共用函式。
+- **行動端 UX、無障礙與設定頁重構**：
+  - 手機版 `Header` 精簡為「＋新增」與「登入」，放大觸控熱區，修正手機 `h1`（18px+）標題層級與深色搜尋框 placeholder 對比度。
+  - `GuestStatusBanner` 改為可展開單行精簡通知條，釋放手機首屏空間。
+  - `VersionNoticeModal` 改為僅對已有舊版 `afterbuy_last_seen_date` 的回訪用戶自動彈出，不再打擾首次訪客。
+  - `SettingsView` 將「AI Agent / API Key」收斂至底部預設折疊的「進階開發者串接」區塊（並新增唯讀／讀寫權限選擇器），合併單一每日派發時間控制，補齊所有 `role="switch"` `aria-label`，更正色彩對比說明為 `WCAG AAA (14.45:1)`，失敗時自動還原設定狀態。
+  - 新增 `useDialog` 與 `ConfirmDialog`，替換物品刪除與倉庫永久刪除之原生 `confirm()`/`prompt()`，補齊 `AuthModal`、`HistoryModal`、`StockSettingsModal`、`VersionNoticeModal` 與 API Key 彈窗的 `role="dialog"` / `aria-modal` / `Escape` 支援；`ItemCard` 零備品數字對比度強化為 `text-rose-700 dark:text-rose-400`；`DashboardView` 批次操作列補齊文字標籤與 `aria-label`；`ItemModal` `Escape` 遵守未儲存草稿確認；`AuthModal` 不再吞掉 Passkey 綁定錯誤；`ShoppingView` 補齊剪貼簿失敗處理。
+  - `vite.config.ts` PWA `theme_color` / `background_color` 同步為 `#FFB010` / `#FFF9E8`；`index.css` 補上 `a:focus-visible` 與 `[role="button"]:focus-visible`。
+- **清理與文件測試同步**：移除不可達之 `PresetCatalogModal.tsx`；更新 `AGENTS.md` 技術棧描述、`README.md` 編號與過期截圖引用、`skill.md`/`openapi.json` 版本號；更新 `scripts/verify-full-system.ts`（10 表與顯式時區）及 `tests/lifecycle_and_auth.test.ts`，新增 `tests/audit_fixes.test.ts`。
+
+---
+
 ## 2026-12-08
 
 ### Fixed

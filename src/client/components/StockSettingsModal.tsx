@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import {
   X,
   Users,
-  Shield,
   Trash2,
   LogOut,
   Copy,
@@ -22,6 +21,8 @@ import { useTranslation } from '../i18n/index.tsx';
 import { businessDate } from '../../shared/date.ts';
 import { api } from '../api.ts';
 import { StockIcon, STOCK_ICON_LIST } from './StockIcon.tsx';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { useDialog } from '../hooks/useDialog.ts';
 
 interface StockSettingsModalProps {
   isOpen: boolean;
@@ -43,6 +44,8 @@ export const StockSettingsModal: React.FC<StockSettingsModalProps> = ({
   const { t, locale } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const { containerRef } = useDialog({ isOpen: isOpen && !showDeleteConfirm, onClose });
   const [copiedInvite, setCopiedInvite] = useState(false);
 
   // Stock Details
@@ -216,38 +219,40 @@ export const StockSettingsModal: React.FC<StockSettingsModalProps> = ({
     }
   };
 
-  const handleDeleteStock = async () => {
-    const promptText = locale === 'zh-TW'
-      ? `確定要永久刪除「${stock?.name}」及其內部的所有耗材項目嗎？此操作無法還原！請輸入倉庫名稱以確認刪除：`
-      : `Are you sure you want to permanently delete "${stock?.name}"? Enter stock name to confirm:`;
-    const input = window.prompt(promptText);
-    if (input !== stock?.name) {
-      if (input !== null) alert(locale === 'zh-TW' ? '名稱不相符，已取消刪除' : 'Name does not match');
-      return;
-    }
+  const handleDeleteStock = () => {
+    setShowDeleteConfirm(true);
+  };
 
+  const confirmDeleteStock = async () => {
+    if (!stockId) return;
+    setShowDeleteConfirm(false);
     try {
       await api.deleteStock(stockId);
       onStockDeleted();
       onClose();
     } catch (err: any) {
-      alert(err.message || '刪除失敗');
+      setError(err.message || '刪除失敗');
     }
   };
 
   const modalNode = (
+    <>
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm modal-backdrop-animate"
       onClick={onClose}
     >
       <div
+        ref={containerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={stock?.name || t('stockSettings')}
         onClick={(e) => e.stopPropagation()}
         className="app-surface border border-[var(--app-border)] rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] w-full max-w-lg modal-content-animate"
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--app-border)] bg-[var(--app-surface)]">
           <div className="flex items-center gap-3">
-            <span className="text-3xl">{icon}</span>
+            <StockIcon icon={icon} className="w-7 h-7 text-[var(--app-accent-strong)]" />
             <div>
               <h3 className="font-bold text-[var(--app-text)] text-lg tracking-tight">
                 {stock?.name || t('stockSettings')}
@@ -665,6 +670,23 @@ export const StockSettingsModal: React.FC<StockSettingsModalProps> = ({
         </div>
       </div>
     </div>
+    <ConfirmDialog
+      isOpen={showDeleteConfirm}
+      title={locale === 'zh-TW' ? `永久刪除「${stock?.name || '此倉庫'}」` : `Delete "${stock?.name || 'Stock'}"`}
+      description={
+        locale === 'zh-TW'
+          ? `此操作無法還原，倉庫內的所有物品將一併移除。\n請輸入「${stock?.name || ''}」以確認刪除：`
+          : `This cannot be undone. Type "${stock?.name || ''}" to confirm:`
+      }
+      requireMatchText={stock?.name || ''}
+      matchPlaceholder={stock?.name || ''}
+      confirmLabel={t('deleteStock')}
+      cancelLabel="取消"
+      tone="danger"
+      onConfirm={confirmDeleteStock}
+      onCancel={() => setShowDeleteConfirm(false)}
+    />
+    </>
   );
 
   return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : null;

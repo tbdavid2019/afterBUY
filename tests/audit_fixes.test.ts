@@ -1,0 +1,78 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  constantTimeEqual,
+  createSessionToken,
+  hmacHex,
+  isSafeImageUrl,
+  verifySessionToken,
+} from '../src/api/utils/auth.ts';
+import { isValidBusinessDate, parseBusinessDate } from '../src/shared/date.ts';
+import { addBusinessMonths, parseActiveUnitsData } from '../src/shared/lifecycle.ts';
+import {
+  applyUnitReplacement,
+  normalizeActiveUnitsPayload,
+} from '../src/api/services/itemsService.ts';
+
+describe('Security, Date & Service Audit Fixes', () => {
+  it('fails closed when SESSION_SECRET is missing', async () => {
+    const user = { id: 'u1', email: 'a@example.com', calendarToken: 'cal', isVip: false };
+    await assert.rejects(() => createSessionToken(user, undefined), /SESSION_SECRET/);
+    assert.equal(await verifySessionToken('abc.def', undefined), null);
+    assert.equal(await verifySessionToken('abc.def', ''), null);
+  });
+
+  it('produces deterministic HMAC hex and compares in constant time', async () => {
+    const a = await hmacHex('a@example.com:123456', 'pepper');
+    const b = await hmacHex('a@example.com:123456', 'pepper');
+    const c = await hmacHex('a@example.com:654321', 'pepper');
+    assert.equal(constantTimeEqual(a, b), true);
+    assert.equal(constantTimeEqual(a, c), false);
+    assert.equal(constantTimeEqual('short', 'longer'), false);
+  });
+
+  it('rejects unsafe imageUrl schemes and allows trusted paths', () => {
+    assert.equal(isSafeImageUrl('javascript:alert(1)'), false);
+    assert.equal(isSafeImageUrl('http://insecure.example/img.png'), false);
+    assert.equal(isSafeImageUrl('data:image/svg+xml;base64,PHN2Zz4='), false);
+    assert.equal(isSafeImageUrl('https://cdn.example.com/photo.jpg'), true);
+    assert.equal(isSafeImageUrl('/api/media/photos/abc.png'), true);
+    assert.equal(isSafeImageUrl('/images/items/tooth.png'), true);
+    assert.equal(isSafeImageUrl('data:image/png;base64,iVBORw0KGgo='), true);
+    assert.equal(isSafeImageUrl(null), true);
+    assert.equal(isSafeImageUrl(''), true);
+  });
+
+  it('validates business dates strictly and rejects invalid calendar dates', () => {
+    assert.equal(isValidBusinessDate('2026-02-28'), true);
+    assert.equal(isValidBusinessDate('2024-02-29'), true);
+    assert.equal(isValidBusinessDate('2026-02-29'), false);
+    assert.equal(isValidBusinessDate('2026-13-01'), false);
+    assert.equal(isValidBusinessDate('not-a-date'), false);
+    assert.equal(Number.isNaN(parseBusinessDate('2026-02-31').getTime()), true);
+  });
+
+  it('clamps month-end arithmetic in addBusinessMonths', () => {
+    assert.equal(addBusinessMonths('2026-01-31', 1), '2026-02-28');
+    assert.equal(addBusinessMonths('2024-01-31', 1), '2024-02-29');
+    assert.equal(addBusinessMonths('2026-08-31', 1), '2026-09-30');
+  });
+
+  it('normalizes and replaces activeUnitsData consistently', () => {
+    assert.deepEqual(parseActiveUnitsData('{bad-json'), []);
+    const normalized = normalizeActiveUnitsPayload(
+      [
+        { id: 'u1', label: '主臥浴室', startDate: '2026-01-10' },
+        { id: 'u2', label: '客浴', startDate: '2026-02-01' },
+      ],
+      '2026-02-05'
+    );
+    assert.equal(normalized.activeUnits, 2);
+    assert.equal(normalized.earliestStartDate, '2026-01-10');
+
+    const replaced = applyUnitReplacement(normalized.activeUnitsDataJson, undefined, '2026-03-01');
+    assert.equal(replaced.isMultiUnit, true);
+    assert.equal(replaced.replacedUnitLabel, '主臥浴室');
+    assert.equal(replaced.newStartDate, '2026-02-01');
+  });
+});

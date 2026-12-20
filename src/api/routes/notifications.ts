@@ -1,12 +1,13 @@
 import { Hono } from 'hono';
-import { eq, and, isNull } from 'drizzle-orm';
+import { eq, isNull } from 'drizzle-orm';
 import webpush from 'web-push';
 import { HonoEnv } from '../types.ts';
 import { requireAuth } from '../middleware/auth.ts';
 import { getDb, users, items, notificationSettings, pushSubscriptions, stocks, stockMembers } from '../db/index.ts';
-import { computeNextDueDate } from '../../shared/lifecycle.ts';
+import { computeItemStatus } from '../../shared/lifecycle.ts';
 import { TrackingMode } from '../../shared/types.ts';
-import { businessDate, businessDateDiff } from '../../shared/date.ts';
+import { BUSINESS_TIME_ZONE, businessDate } from '../../shared/date.ts';
+import { constantTimeEqual } from '../utils/auth.ts';
 
 export const notificationsRouter = new Hono<HonoEnv>();
 
@@ -25,6 +26,15 @@ function formatNotificationDays(daysRemaining: number): string {
   if (daysRemaining === 0) return '今日到期';
   if (daysRemaining < 0) return `已過期 ${Math.abs(daysRemaining)} 天`;
   return `剩餘 ${daysRemaining} 天`;
+}
+
+function currentTaipeiHour(now: Date = new Date()): number {
+  const hourStr = new Intl.DateTimeFormat('en-US', {
+    timeZone: BUSINESS_TIME_ZONE,
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).format(now);
+  return parseInt(hourStr, 10);
 }
 
 // 1. Get Notification Settings
@@ -56,7 +66,7 @@ notificationsRouter.get('/settings', requireAuth, async (c) => {
     try {
       await db.insert(notificationSettings).values(settings);
     } catch {
-      // Ignore if table was partially initialized
+      // Ignore if row already exists
     }
   }
 
@@ -67,10 +77,10 @@ notificationsRouter.get('/settings', requireAuth, async (c) => {
       warningDaysBefore: settings.warningDaysBefore ?? 3,
       warningDayOf: Boolean(settings.warningDayOf),
       preferredHour: settings.preferredHour ?? 9,
-      cycleExpiryAlert: (settings as any).cycleExpiryAlert !== undefined ? Boolean((settings as any).cycleExpiryAlert) : true,
-      stockLowAlert: (settings as any).stockLowAlert !== undefined ? Boolean((settings as any).stockLowAlert) : true,
-      usageLowAlert: (settings as any).usageLowAlert !== undefined ? Boolean((settings as any).usageLowAlert) : true,
-      expiryWarningDays: (settings as any).expiryWarningDays ?? 7,
+      cycleExpiryAlert: settings.cycleExpiryAlert !== undefined ? Boolean(settings.cycleExpiryAlert) : true,
+      stockLowAlert: settings.stockLowAlert !== undefined ? Boolean(settings.stockLowAlert) : true,
+      usageLowAlert: settings.usageLowAlert !== undefined ? Boolean(settings.usageLowAlert) : true,
+      expiryWarningDays: settings.expiryWarningDays ?? 7,
     },
   });
 });
@@ -92,19 +102,28 @@ notificationsRouter.put('/settings', requireAuth, async (c) => {
 
   const db = getDb(c.env.DB);
   const nowIso = new Date().toISOString();
+  const clampedHour = body.preferredHour !== undefined
+    ? Math.min(23, Math.max(0, Math.floor(Number(body.preferredHour))))
+    : undefined;
+  const clampedWarningDays = body.warningDaysBefore !== undefined
+    ? Math.min(90, Math.max(0, Math.floor(Number(body.warningDaysBefore))))
+    : undefined;
+  const clampedExpiryDays = body.expiryWarningDays !== undefined
+    ? Math.min(180, Math.max(0, Math.floor(Number(body.expiryWarningDays))))
+    : undefined;
 
   await db
     .update(notificationSettings)
     .set({
       emailEnabled: body.emailEnabled !== undefined ? (body.emailEnabled ? 1 : 0) : undefined,
       pushEnabled: body.pushEnabled !== undefined ? (body.pushEnabled ? 1 : 0) : undefined,
-      warningDaysBefore: body.warningDaysBefore !== undefined ? body.warningDaysBefore : undefined,
+      warningDaysBefore: clampedWarningDays,
       warningDayOf: body.warningDayOf !== undefined ? (body.warningDayOf ? 1 : 0) : undefined,
-      preferredHour: body.preferredHour !== undefined ? body.preferredHour : undefined,
+      preferredHour: clampedHour,
       cycleExpiryAlert: body.cycleExpiryAlert !== undefined ? (body.cycleExpiryAlert ? 1 : 0) : undefined,
       stockLowAlert: body.stockLowAlert !== undefined ? (body.stockLowAlert ? 1 : 0) : undefined,
       usageLowAlert: body.usageLowAlert !== undefined ? (body.usageLowAlert ? 1 : 0) : undefined,
-      expiryWarningDays: body.expiryWarningDays !== undefined ? body.expiryWarningDays : undefined,
+      expiryWarningDays: clampedExpiryDays,
       updatedAt: nowIso,
     })
     .where(eq(notificationSettings.userId, user.id));
@@ -112,13 +131,16 @@ notificationsRouter.put('/settings', requireAuth, async (c) => {
   return c.json({ success: true, message: '通知偏好已儲存' });
 });
 
-// 3. Get VAPID Public Key for Web Push
+// 3. Get VAPID Public Key for Web Push (fail cleanly when unconfigured)
 notificationsRouter.get('/vapid-key', async (c) => {
-  const vapidPublicKey = c.env.VAPID_PUBLIC_KEY || 'BFG7...dummy_local_key';
+  const vapidPublicKey = c.env.VAPID_PUBLIC_KEY?.trim();
+  if (!vapidPublicKey) {
+    return c.json({ error: '此環境尚未設定 Web Push VAPID 金鑰', publicKey: null }, 503);
+  }
   return c.json({ publicKey: vapidPublicKey });
 });
 
-// 4. Register Web Push Subscription
+// 4. Register Web Push Subscription (reject cross-user endpoint hijacking)
 notificationsRouter.post('/push-subscribe', requireAuth, async (c) => {
   const user = c.get('user')!;
   const body = await c.req.json<{
@@ -133,10 +155,21 @@ notificationsRouter.post('/push-subscribe', requireAuth, async (c) => {
     return c.json({ error: '無效的 Push 訂閱參數' }, 400);
   }
 
+  if (body.endpoint.length > 2048) {
+    return c.json({ error: 'Push endpoint 長度超過限制' }, 400);
+  }
+  try {
+    const parsedEndpoint = new URL(body.endpoint);
+    if (parsedEndpoint.protocol !== 'https:') {
+      return c.json({ error: 'Push endpoint 必須使用 HTTPS' }, 400);
+    }
+  } catch {
+    return c.json({ error: '無效的 Push endpoint URL' }, 400);
+  }
+
   const db = getDb(c.env.DB);
   const nowIso = new Date().toISOString();
 
-  // Upsert subscription
   const existing = await db
     .select()
     .from(pushSubscriptions)
@@ -144,10 +177,12 @@ notificationsRouter.post('/push-subscribe', requireAuth, async (c) => {
     .get();
 
   if (existing) {
+    if (existing.userId !== user.id) {
+      return c.json({ error: '此推播訂閱端點已被其他帳戶使用' }, 403);
+    }
     await db
       .update(pushSubscriptions)
       .set({
-        userId: user.id,
         p256dh: body.keys.p256dh,
         auth: body.keys.auth,
       })
@@ -166,12 +201,16 @@ notificationsRouter.post('/push-subscribe', requireAuth, async (c) => {
   return c.json({ success: true, message: 'Web Push 裝置訂閱成功' });
 });
 
-// 5. Scheduled Cron Notification Dispatcher
-export async function dispatchScheduledNotifications(env: HonoEnv['Bindings']) {
+// 5. Scheduled Cron Notification Dispatcher (bulk preloaded, no O(U×I) scans)
+export async function dispatchScheduledNotifications(
+  env: HonoEnv['Bindings'],
+  options?: { ignorePreferredHour?: boolean }
+) {
   const db = getDb(env.DB);
-  const todayStr = businessDate();
+  const now = new Date();
+  const todayStr = businessDate(now);
+  const taipeiHour = currentTaipeiHour(now);
 
-  // Configure VAPID if available
   if (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
     webpush.setVapidDetails(
       env.VAPID_SUBJECT || 'mailto:support@afterbuy.app',
@@ -180,61 +219,96 @@ export async function dispatchScheduledNotifications(env: HonoEnv['Bindings']) {
     );
   }
 
-  // Query all active users
-  const allUsers = await db.select().from(users).all();
-
-  for (const u of allUsers) {
-    // Get user's notification settings
-    const settings = await db
-      .select()
-      .from(notificationSettings)
-      .where(eq(notificationSettings.userId, u.id))
-      .get();
-
-    const cycleExpiryAlert = (settings as any)?.cycleExpiryAlert !== undefined ? Boolean((settings as any).cycleExpiryAlert) : true;
-    const stockLowAlert = (settings as any)?.stockLowAlert !== undefined ? Boolean((settings as any).stockLowAlert) : true;
-    const usageLowAlert = (settings as any)?.usageLowAlert !== undefined ? Boolean((settings as any).usageLowAlert) : true;
-    const warningDays = settings?.warningDaysBefore ?? 3;
-    const expiryWarningDays = (settings as any)?.expiryWarningDays ?? 7;
-    const emailEnabled = settings ? Boolean(settings.emailEnabled) : true;
-    const pushEnabled = settings ? Boolean(settings.pushEnabled) : true;
-
-    // Get user's accessible stocks
-    const userMemberships = await (db as any)
+  // Bulk preload all required data once
+  const [allUsers, allSettings, allMemberships, allItems, allPushSubs] = await Promise.all([
+    db.select().from(users).all(),
+    db.select().from(notificationSettings).all(),
+    (db as any)
       .select({
+        userId: stockMembers.userId,
         stockId: stockMembers.stockId,
         stockName: stocks.name,
       })
       .from(stockMembers)
       .innerJoin(stocks, eq(stockMembers.stockId, stocks.id))
-      .where(and(eq(stockMembers.userId, u.id), isNull(stocks.deletedAt)))
-      .all();
+      .where(isNull(stocks.deletedAt))
+      .all(),
+    db.select().from(items).where(isNull(items.deletedAt)).all(),
+    db.select().from(pushSubscriptions).all(),
+  ]);
 
-    const accessibleStockIds: string[] = userMemberships.map((m: any) => m.stockId);
-    const stockNameMap = new Map<string, string>();
-    userMemberships.forEach((m: any) => stockNameMap.set(m.stockId, m.stockName));
+  const settingsByUser = new Map<string, (typeof allSettings)[number]>();
+  for (const s of allSettings) settingsByUser.set(s.userId, s);
 
-    // Get user's active items across all accessible stocks
-    const allItems = await db.select().from(items).where(isNull(items.deletedAt)).all();
-    const userItems = allItems.filter((it) => {
-      if (it.stockId && accessibleStockIds.includes(it.stockId)) return true;
-      if (it.userId === u.id) return true;
-      return false;
-    });
+  const stockAccessByUser = new Map<string, Map<string, string>>();
+  for (const m of allMemberships) {
+    let userStocks = stockAccessByUser.get(m.userId);
+    if (!userStocks) {
+      userStocks = new Map<string, string>();
+      stockAccessByUser.set(m.userId, userStocks);
+    }
+    userStocks.set(m.stockId, m.stockName);
+  }
 
-    // 1. 耗材到期提醒 (週期更換與有效期限)
+  const itemsByStock = new Map<string, typeof allItems>();
+  const orphanItemsByUser = new Map<string, typeof allItems>();
+  for (const it of allItems) {
+    if (it.stockId) {
+      const list = itemsByStock.get(it.stockId) || [];
+      list.push(it);
+      itemsByStock.set(it.stockId, list);
+    } else {
+      const list = orphanItemsByUser.get(it.userId) || [];
+      list.push(it);
+      orphanItemsByUser.set(it.userId, list);
+    }
+  }
+
+  const subsByUser = new Map<string, typeof allPushSubs>();
+  for (const sub of allPushSubs) {
+    const list = subsByUser.get(sub.userId) || [];
+    list.push(sub);
+    subsByUser.set(sub.userId, list);
+  }
+
+  for (const u of allUsers) {
+    const settings = settingsByUser.get(u.id);
+    const preferredHour = settings?.preferredHour ?? 9;
+
+    // Respect preferredHour when running on hourly cron (manual triggers can opt out)
+    if (!options?.ignorePreferredHour && preferredHour !== taipeiHour) {
+      // Allow legacy daily 00:00 UTC (08:00 Taipei) cron to still notify users on default hours (8 or 9)
+      if (!(taipeiHour === 8 && (preferredHour === 8 || preferredHour === 9))) {
+        continue;
+      }
+    }
+
+    const cycleExpiryAlert = settings?.cycleExpiryAlert !== undefined ? Boolean(settings.cycleExpiryAlert) : true;
+    const stockLowAlert = settings?.stockLowAlert !== undefined ? Boolean(settings.stockLowAlert) : true;
+    const usageLowAlert = settings?.usageLowAlert !== undefined ? Boolean(settings.usageLowAlert) : true;
+    const warningDays = settings?.warningDaysBefore ?? 3;
+    const warningDayOf = settings?.warningDayOf !== undefined ? Boolean(settings.warningDayOf) : true;
+    const expiryWarningDays = settings?.expiryWarningDays ?? 7;
+    const emailEnabled = settings ? Boolean(settings.emailEnabled) : true;
+    const pushEnabled = settings ? Boolean(settings.pushEnabled) : true;
+
+    const stockNameMap = stockAccessByUser.get(u.id) || new Map<string, string>();
+    const userItems: typeof allItems = [];
+    for (const stockId of stockNameMap.keys()) {
+      const stockItems = itemsByStock.get(stockId);
+      if (stockItems) userItems.push(...stockItems);
+    }
+    const orphanItems = orphanItemsByUser.get(u.id);
+    if (orphanItems) userItems.push(...orphanItems);
+
     const cycleExpiryItems: Array<{ item: typeof items.$inferSelect; daysRemaining: number; nextDue: string; stockName: string }> = [];
-
-    // 2. 備品庫存提醒 (備品低於安全庫存)
     const lowStockItems: Array<{ item: typeof items.$inferSelect; backupStock: number; minStock: number; stockName: string }> = [];
-
-    // 3. 用量提醒 (剩餘顆數/容量偏低與預估快用完)
     const lowUsageItems: Array<{ item: typeof items.$inferSelect; remainingQty: number; remainingDays: number; stockName: string; unit: string }> = [];
 
     for (const item of userItems) {
       const stockName = (item.stockId && stockNameMap.get(item.stockId)) || '甜蜜的家';
 
-      // --- 提醒維度 2: 備品庫存提醒 (獨立判定，不論更換日期) ---
+      // Dimension 2: Backup stock alert
       if (stockLowAlert) {
         const minStock = item.minStockAlert ?? 1;
         if (item.backupStock < minStock) {
@@ -247,48 +321,58 @@ export async function dispatchScheduledNotifications(env: HonoEnv['Bindings']) {
         }
       }
 
-      // --- 提醒維度 3: 用量提醒 (針對數量追蹤模式獨立計算) ---
-      if (item.trackingMode === 'quantity') {
-        if (usageLowAlert) {
-          if (!item.isStored && (!item.snoozeUntil || item.snoozeUntil <= todayStr)) {
-            const initQty = item.initialQuantity || 60;
-            const rate = Math.max(0.01, item.dailyUsage || 1);
-            const remainingQty = item.currentQuantity !== null && item.currentQuantity !== undefined
-              ? Math.max(0, item.currentQuantity)
-              : Math.max(0, initQty - (businessDateDiff(item.startDate, todayStr) * rate));
-            const remainingDays = Math.ceil(remainingQty / rate);
+      const status = computeItemStatus(
+        {
+          trackingMode: item.trackingMode as TrackingMode,
+          startDate: item.startDate,
+          cycleDays: item.cycleDays,
+          paoMonths: item.paoMonths,
+          expiryDate: item.expiryDate,
+          warrantyDate: item.warrantyDate,
+          initialQuantity: item.initialQuantity,
+          currentQuantity: item.currentQuantity,
+          dailyUsage: item.dailyUsage,
+          quantityUnit: item.quantityUnit,
+          activeUnits: item.activeUnits,
+          activeUnitsData: item.activeUnitsData,
+          backupStock: item.backupStock,
+          minStockAlert: item.minStockAlert,
+          isStored: Boolean(item.isStored),
+          snoozeUntil: item.snoozeUntil,
+          updatedAt: item.updatedAt,
+          quantityUpdatedAt: item.quantityUpdatedAt,
+        },
+        now
+      );
 
-            if (remainingDays <= warningDays || remainingQty <= 0) {
-              lowUsageItems.push({
-                item,
-                remainingQty: Math.round(remainingQty * 10) / 10,
-                remainingDays,
-                stockName,
-                unit: item.quantityUnit || '顆',
-              });
-            }
+      // Dimension 3: Quantity depletion alert (uses calibrated computeItemStatus)
+      if (item.trackingMode === 'quantity') {
+        if (usageLowAlert && !item.isStored && (!item.snoozeUntil || item.snoozeUntil <= todayStr)) {
+          const remainingQty = status.remainingQuantity ?? 0;
+          const remainingDays = status.remainingDays;
+          const isDueTodayBlocked = remainingDays === 0 && !warningDayOf && remainingQty > 0;
+          if (!isDueTodayBlocked && (remainingDays <= warningDays || remainingQty <= 0)) {
+            lowUsageItems.push({
+              item,
+              remainingQty: Math.round(remainingQty * 10) / 10,
+              remainingDays,
+              stockName,
+              unit: item.quantityUnit || '顆',
+            });
           }
         }
       } else {
-        // --- 提醒維度 1: 耗材到期提醒 (週期更換與有效期限) ---
+        // Dimension 1: Cycle / PAO / Expiry / Warranty alert
         if (cycleExpiryAlert) {
           if (item.isStored && item.trackingMode !== 'expiry' && item.trackingMode !== 'warranty') continue;
           if (item.snoozeUntil && item.snoozeUntil > todayStr) continue;
 
-          const nextDue = computeNextDueDate({
-            trackingMode: item.trackingMode as TrackingMode,
-            startDate: item.startDate,
-            cycleDays: item.cycleDays,
-            paoMonths: item.paoMonths,
-            expiryDate: item.expiryDate,
-            warrantyDate: item.warrantyDate,
-          });
-
-          const daysRemaining = businessDateDiff(todayStr, nextDue);
+          const daysRemaining = status.remainingDays;
           const thresholdDays = item.trackingMode === 'expiry' ? expiryWarningDays : warningDays;
+          if (daysRemaining === 0 && !warningDayOf) continue;
 
           if (daysRemaining <= thresholdDays) {
-            cycleExpiryItems.push({ item, daysRemaining, nextDue, stockName });
+            cycleExpiryItems.push({ item, daysRemaining, nextDue: status.nextDueDate, stockName });
           }
         }
       }
@@ -297,14 +381,9 @@ export async function dispatchScheduledNotifications(env: HonoEnv['Bindings']) {
     const totalUrgent = cycleExpiryItems.length + lowStockItems.length + lowUsageItems.length;
     if (totalUrgent === 0) continue;
 
-    // A. Send Web Push (分開維度精確提示)
+    // A. Send Web Push
     if (pushEnabled && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
-      const subs = await db
-        .select()
-        .from(pushSubscriptions)
-        .where(eq(pushSubscriptions.userId, u.id))
-        .all();
-
+      const subs = subsByUser.get(u.id) || [];
       for (const sub of subs) {
         try {
           const parts: string[] = [];
@@ -344,12 +423,11 @@ export async function dispatchScheduledNotifications(env: HonoEnv['Bindings']) {
       }
     }
 
-    // B. Send Email Digest (三大獨立模組排版: 到期提醒 + 備品提醒 + 用量提醒)
+    // B. Send Email Digest
     if (emailEnabled && env.RESEND_API_KEY) {
       try {
         const sectionsHtml: string[] = [];
 
-        // 1. 到期更換區塊
         if (cycleExpiryItems.length > 0) {
           const rows = cycleExpiryItems.map((i) => `
             <tr style="border-bottom: 1px solid #334155;">
@@ -376,7 +454,6 @@ export async function dispatchScheduledNotifications(env: HonoEnv['Bindings']) {
           `);
         }
 
-        // 2. 備品庫存不足區塊
         if (lowStockItems.length > 0) {
           const rows = lowStockItems.map((i) => `
             <tr style="border-bottom: 1px solid #334155;">
@@ -403,7 +480,6 @@ export async function dispatchScheduledNotifications(env: HonoEnv['Bindings']) {
           `);
         }
 
-        // 3. 用量快用完區塊
         if (lowUsageItems.length > 0) {
           const rows = lowUsageItems.map((i) => `
             <tr style="border-bottom: 1px solid #334155;">
@@ -459,29 +535,20 @@ export async function dispatchScheduledNotifications(env: HonoEnv['Bindings']) {
   }
 }
 
-// 6. Cron trigger HTTP endpoint (SEC-06 Fixed: constant-time comparison)
+// 6. Cron trigger HTTP endpoint (fail-closed + constant-time comparison)
 notificationsRouter.post('/cron-trigger', async (c) => {
-  const authHeader = c.req.header('Authorization');
-  const expectedSecret = c.env.CRON_SECRET || 'afterbuy-cron-secret-local';
+  const expectedSecret = c.env.CRON_SECRET?.trim();
+  if (!expectedSecret) {
+    return c.json({ error: '伺服器未設定 CRON_SECRET' }, 503);
+  }
+
+  const authHeader = c.req.header('Authorization') || '';
   const expectedBearer = `Bearer ${expectedSecret}`;
-
-  if (!authHeader || authHeader.length !== expectedBearer.length) {
+  if (!constantTimeEqual(authHeader, expectedBearer)) {
     return c.json({ error: '401 Unauthorized' }, 401);
   }
 
-  // Constant-time comparison
-  const encoder = new TextEncoder();
-  const a = encoder.encode(authHeader);
-  const b = encoder.encode(expectedBearer);
-  let match = 0;
-  for (let i = 0; i < a.length; i++) {
-    match |= a[i] ^ b[i];
-  }
-
-  if (match !== 0) {
-    return c.json({ error: '401 Unauthorized' }, 401);
-  }
-
-  await dispatchScheduledNotifications(c.env);
+  await dispatchScheduledNotifications(c.env, { ignorePreferredHour: true });
   return c.json({ success: true, message: '排程通知處理完畢' });
 });
+

@@ -14,8 +14,8 @@ import { useSwipeGesture } from './hooks/useSwipeGesture.ts';
 import { HistoryModal } from './components/HistoryModal.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
 import { StockSettingsModal } from './components/StockSettingsModal.tsx';
-import { PresetCatalogModal } from './components/PresetCatalogModal.tsx';
 import { BatchPhotoModal } from './components/BatchPhotoModal.tsx';
+import { ConfirmDialog } from './components/ConfirmDialog.tsx';
 import { VersionNoticeModal, CURRENT_APP_RELEASE_DATE } from './components/VersionNoticeModal.tsx';
 import { ItemPreset } from './utils/category.ts';
 import { api } from './api.ts';
@@ -133,7 +133,7 @@ const DEMO_ITEMS: ItemResponse[] = [
     startDate: '2024-01-15',
     paoMonths: null,
     expiryDate: null,
-    warrantyDate: '2027-01-15',
+    warrantyDate: addBusinessDays(new Date(), 180),
     activeUnits: 1,
     backupStock: 0,
     minStockAlert: 0,
@@ -150,7 +150,7 @@ const DEMO_ITEMS: ItemResponse[] = [
     ...computeItemStatus({
       startDate: '2024-01-15',
       trackingMode: 'warranty',
-      warrantyDate: '2027-01-15',
+      warrantyDate: addBusinessDays(new Date(), 180),
       activeUnits: 1,
       backupStock: 0,
     }),
@@ -228,13 +228,14 @@ export const App: React.FC = () => {
   const [isItemModalOpen, setIsItemModalOpen] = useState(false);
   const [itemModalInitialTab, setItemModalInitialTab] = useState<'presets' | 'form'>('presets');
   const [itemToEdit, setItemToEdit] = useState<ItemResponse | null>(null);
-  const [isPresetCatalogOpen, setIsPresetCatalogOpen] = useState(false);
   const [isPhotoModalOpen, setIsPhotoModalOpen] = useState(false);
+  const [itemToDeleteConfirm, setItemToDeleteConfirm] = useState<{ id: string; name: string } | null>(null);
+  const deleteConfirmResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [presetForNewItem, setPresetForNewItem] = useState<ItemPreset | null>(null);
   const [isVersionNoticeOpen, setIsVersionNoticeOpen] = useState(false);
   const [historyItem, setHistoryItem] = useState<ItemResponse | null>(null);
-  const isEditing = isItemModalOpen || isStockSettingsOpen || isAuthOpen || isPresetCatalogOpen || isPhotoModalOpen || Boolean(historyItem);
+  const isEditing = isItemModalOpen || isStockSettingsOpen || isAuthOpen || isPhotoModalOpen || Boolean(historyItem) || Boolean(itemToDeleteConfirm);
   const isEditingRef = useRef(isEditing);
   isEditingRef.current = isEditing;
   const [versionNoticePending, setVersionNoticePending] = useState(false);
@@ -321,7 +322,7 @@ export const App: React.FC = () => {
         try {
           let imageUrl = item.imageUrl || undefined;
           if (imageUrl?.startsWith('data:')) {
-            const match = imageUrl.match(/^data:([^;,]+)?(?:;base64)?,(.*)$/s);
+            const match = imageUrl.match(/^data:([^;,]+)?;base64,(.*)$/s);
             if (!match) throw new Error('照片格式無法辨識');
             const mime = match[1] || 'image/jpeg';
             const bytes = Uint8Array.from(atob(match[2]), (char) => char.charCodeAt(0));
@@ -346,6 +347,9 @@ export const App: React.FC = () => {
             dailyUsage: item.dailyUsage,
             quantityUnit: item.quantityUnit,
             activeUnits: item.activeUnits ?? 1,
+            activeUnitsData: item.activeUnitsData
+              ? (typeof item.activeUnitsData === 'string' ? item.activeUnitsData : JSON.stringify(item.activeUnitsData))
+              : undefined,
             backupStock: item.backupStock,
             minStockAlert: item.minStockAlert,
             price: item.price,
@@ -404,8 +408,8 @@ export const App: React.FC = () => {
 
         setPendingGuestCount(readGuestItems().length);
 
-        // Load items for specified stock or currentStockId
-        const effectiveStockId = stockIdToLoad !== undefined ? stockIdToLoad : currentStockId;
+        // Load items for specified stock or latest currentStockIdRef (avoids stale closure)
+        const effectiveStockId = stockIdToLoad !== undefined ? stockIdToLoad : currentStockIdRef.current;
         const itemsRes = await api.getItems(effectiveStockId);
         if (requestId !== stockRequestId.current) return;
         setItems(itemsRes.items);
@@ -420,14 +424,18 @@ export const App: React.FC = () => {
             window.history.replaceState({}, '', `${window.location.pathname}${newSearch ? '?' + newSearch : ''}`);
             try {
               const joinRes = await api.joinStock(joinCode);
-              alert(`已成功加入倉庫「${joinRes.stock.name}」！`);
+              const joinedId = joinRes.stock?.id || joinRes.stockId;
+              const joinedName = joinRes.stock?.name || joinRes.stockName || '倉庫';
+              setGuestImportMessage(`已成功加入倉庫「${joinedName}」！`);
               const refreshedStocks = await api.getStocks();
+              if (requestId !== stockRequestId.current) return;
               setStocks(refreshedStocks.stocks);
-              setCurrentStockId(joinRes.stock.id);
-              const refreshedItems = await api.getItems(joinRes.stock.id);
+              setCurrentStockId(joinedId);
+              const refreshedItems = await api.getItems(joinedId);
+              if (requestId !== stockRequestId.current) return;
               setItems(refreshedItems.items);
             } catch (joinErr: any) {
-              alert(joinErr.message || '加入倉庫失敗');
+              setLoadError(joinErr.message || '加入倉庫失敗');
             }
           }
         }
@@ -454,7 +462,10 @@ export const App: React.FC = () => {
     loadUserAndItems();
     if (typeof window !== 'undefined') {
       const lastSeen = localStorage.getItem('afterbuy_last_seen_date');
-      if (lastSeen !== CURRENT_APP_RELEASE_DATE) {
+      if (!lastSeen) {
+        // First-time / guest visitor: record current release silently without interrupting onboarding
+        localStorage.setItem('afterbuy_last_seen_date', CURRENT_APP_RELEASE_DATE);
+      } else if (lastSeen !== CURRENT_APP_RELEASE_DATE) {
         const timer = setTimeout(() => {
           setVersionNoticePending(true);
         }, 700);
@@ -505,17 +516,10 @@ export const App: React.FC = () => {
     setIsItemModalOpen(true);
   };
 
-  const handleSelectPresetForModal = (preset: ItemPreset) => {
-    setItemToEdit(null);
-    setPresetForNewItem(preset);
-    setItemModalInitialTab('form');
-    setIsPresetCatalogOpen(false);
-    setIsItemModalOpen(true);
-  };
-
   const handleDirectAddPreset = async (preset: ItemPreset) => {
     const todayStr = businessDate();
-    const effectiveStockId = currentStockId !== 'all' ? currentStockId : (stocks[0]?.id || undefined);
+    const editableFallbackStock = stocks.find((s) => s.myRole !== 'viewer');
+    const effectiveStockId = currentStockId !== 'all' ? currentStockId : editableFallbackStock?.id;
     let initialUnitsData: ActiveUnitInstance[] | null = null;
     if (preset.defaultActiveUnits && preset.defaultActiveUnits > 1) {
       const labels = preset.defaultActiveUnitLabels || ['位置 1', '位置 2', '位置 3', '位置 4'];
@@ -798,7 +802,12 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteItem = async (id: string): Promise<boolean> => {
-    if (!confirm('確定要刪除此物品？')) return false;
+    const targetItem = items.find((i) => i.id === id);
+    const confirmed = await new Promise<boolean>((resolve) => {
+      deleteConfirmResolverRef.current = resolve;
+      setItemToDeleteConfirm({ id, name: targetItem?.name || '此物品' });
+    });
+    if (!confirmed) return false;
     if (!user) {
       try {
         deleteGuestDemoItem(id);
@@ -858,6 +867,7 @@ export const App: React.FC = () => {
               currentQuantity: newCurrentQty,
               quantityUpdatedAt: nowIso,
               updatedAt: nowIso,
+              snoozeUntil: null,
             }),
           };
         })
@@ -1144,12 +1154,12 @@ export const App: React.FC = () => {
         </div>
       </main>
 
-      {/* 5-second Floating Tactile Undo Toast */}
+      {/* 5-second Floating Tactile Undo Toast (clears floating Navbar on all viewports) */}
       {undoToast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md app-surface border border-[var(--app-border)] shadow-2xl rounded-2xl overflow-hidden sheet-content-animate"
+          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md app-surface border border-[var(--app-border)] shadow-2xl rounded-2xl overflow-hidden sheet-content-animate"
         >
           <div className="p-3.5 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1161,7 +1171,7 @@ export const App: React.FC = () => {
                   已完成更換：{undoToast.itemName}
                 </p>
                 <p className="ui-meta text-[var(--app-muted)] truncate">
-                  備品扣減 1 · 週期已重置為今日
+                  {undoToast.snapshot.backupStock > 0 ? '備品扣減 1 · 週期已重置為今日' : '無備品可扣減 · 週期已重置為今日'}
                 </p>
               </div>
             </div>
@@ -1242,19 +1252,34 @@ export const App: React.FC = () => {
         onDirectAdd={handleDirectAddPreset}
       />
 
-      <PresetCatalogModal
-        isOpen={isPresetCatalogOpen}
-        onClose={() => setIsPresetCatalogOpen(false)}
-        onSelectPreset={handleSelectPresetForModal}
-        onDirectAdd={handleDirectAddPreset}
-      />
-
       <BatchPhotoModal
         isOpen={isPhotoModalOpen}
         onClose={() => setIsPhotoModalOpen(false)}
         onSuccess={() => void loadUserAndItems()}
         user={user}
+        currentStockId={currentStockId}
         onAddGuestItems={(newItems) => setGuestItems((prev) => [...newItems, ...prev])}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(itemToDeleteConfirm)}
+        title={`確定要刪除「${itemToDeleteConfirm?.name || '此物品'}」嗎？`}
+        description="刪除後物品將從清單中移除（行事曆會在下次同步時取消提醒）。"
+        confirmLabel="確定刪除"
+        cancelLabel="保留"
+        tone="danger"
+        onConfirm={() => {
+          const resolve = deleteConfirmResolverRef.current;
+          deleteConfirmResolverRef.current = null;
+          setItemToDeleteConfirm(null);
+          resolve?.(true);
+        }}
+        onCancel={() => {
+          const resolve = deleteConfirmResolverRef.current;
+          deleteConfirmResolverRef.current = null;
+          setItemToDeleteConfirm(null);
+          resolve?.(false);
+        }}
       />
 
       <VersionNoticeModal

@@ -1,8 +1,10 @@
 import { Hono } from 'hono';
-import { eq, and, isNull, desc } from 'drizzle-orm';
+import { eq, and, isNull, desc, lt, sql } from 'drizzle-orm';
 import { HonoEnv } from '../types.ts';
 import { requireAuth } from '../middleware/auth.ts';
 import { getDb, stocks, stockMembers, stockInvites, items, users } from '../db/index.ts';
+import { generateRandomToken } from '../utils/auth.ts';
+import { runAtomicBatch } from '../services/itemsService.ts';
 import { StockResponse, StockMemberResponse, StockInviteResponse, StockRole } from '../../shared/types.ts';
 
 export const stocksRouter = new Hono<HonoEnv>();
@@ -43,7 +45,7 @@ export async function ensureUserDefaultStock(db: any, user: { id: string; email:
 
   // Provision new default Stock
   const stockId = crypto.randomUUID();
-  const calendarToken = crypto.randomUUID().replace(/-/g, '');
+  const calendarToken = generateRandomToken(32);
   const now = new Date().toISOString();
 
   await db.insert(stocks).values({
@@ -114,17 +116,17 @@ stocksRouter.get('/', async (c) => {
   const results: StockResponse[] = [];
 
   for (const m of memberships) {
-    const memberCountRes = await (db as any)
-      .select({ id: stockMembers.id })
+    const memberCountRow = await (db as any)
+      .select({ count: sql<number>`count(*)` })
       .from(stockMembers)
       .where(eq(stockMembers.stockId, m.stockId))
-      .all();
+      .get();
 
-    const itemCountRes = await (db as any)
-      .select({ id: items.id })
+    const itemCountRow = await (db as any)
+      .select({ count: sql<number>`count(*)` })
       .from(items)
       .where(and(eq(items.stockId, m.stockId), isNull(items.deletedAt)))
-      .all();
+      .get();
 
     results.push({
       id: m.stockId,
@@ -134,8 +136,8 @@ stocksRouter.get('/', async (c) => {
       ownerId: m.ownerId,
       calendarToken: m.calendarToken,
       myRole: m.role as StockRole,
-      memberCount: memberCountRes.length,
-      itemCount: itemCountRes.length,
+      memberCount: Number(memberCountRow?.count ?? 0),
+      itemCount: Number(itemCountRow?.count ?? 0),
       createdAt: m.createdAt,
       updatedAt: m.updatedAt,
     });
@@ -152,11 +154,11 @@ stocksRouter.post('/', async (c) => {
 
   const name = String(body.name || '').trim();
   if (!name) {
-    return c.json({ error: 'Stock 名称為必填' }, 400);
+    return c.json({ error: '倉庫名稱為必填' }, 400);
   }
 
   const stockId = crypto.randomUUID();
-  const calendarToken = crypto.randomUUID().replace(/-/g, '');
+  const calendarToken = generateRandomToken(32);
   const now = new Date().toISOString();
   const icon = String(body.icon || '📦').trim() || '📦';
   const description = body.description ? String(body.description).trim() : null;
@@ -326,10 +328,20 @@ stocksRouter.delete('/:id', async (c) => {
   }
 
   const now = new Date().toISOString();
-  await db.update(stocks).set({ deletedAt: now }).where(eq(stocks.id, stockId)).run();
-  await db.update(items).set({ deletedAt: now }).where(eq(items.stockId, stockId)).run();
+  await runAtomicBatch(db, [
+    db.update(stocks).set({ deletedAt: now, updatedAt: now }).where(eq(stocks.id, stockId)),
+    db
+      .update(items)
+      .set({
+        deletedAt: now,
+        updatedAt: now,
+        calendarSequence: sql`${items.calendarSequence} + 1`,
+      })
+      .where(and(eq(items.stockId, stockId), isNull(items.deletedAt))),
+    db.delete(stockInvites).where(eq(stockInvites.stockId, stockId)),
+  ]);
 
-  return c.json({ success: true, message: 'Stock 已成功解散' });
+  return c.json({ success: true, message: '倉庫已成功解散' });
 });
 
 // 6. Leave Stock (non-owner members)
@@ -389,13 +401,12 @@ stocksRouter.post('/:id/transfer-ownership', async (c) => {
 
   const now = new Date().toISOString();
 
-  // Atomically update:
-  // 1. stocks.owner_id = targetUserId
-  // 2. targetMember role = 'owner'
-  // 3. current user role = 'admin'
-  await db.update(stocks).set({ ownerId: targetUserId, updatedAt: now }).where(eq(stocks.id, stockId)).run();
-  await db.update(stockMembers).set({ role: 'owner' }).where(and(eq(stockMembers.stockId, stockId), eq(stockMembers.userId, targetUserId))).run();
-  await db.update(stockMembers).set({ role: 'admin' }).where(and(eq(stockMembers.stockId, stockId), eq(stockMembers.userId, user.id))).run();
+  // Atomically update via D1 batch when available
+  await runAtomicBatch(db, [
+    db.update(stocks).set({ ownerId: targetUserId, updatedAt: now }).where(eq(stocks.id, stockId)),
+    db.update(stockMembers).set({ role: 'owner' }).where(and(eq(stockMembers.stockId, stockId), eq(stockMembers.userId, targetUserId))),
+    db.update(stockMembers).set({ role: 'admin' }).where(and(eq(stockMembers.stockId, stockId), eq(stockMembers.userId, user.id))),
+  ]);
 
   return c.json({ success: true, message: '擁有權已成功轉移，您已平滑轉為管理者 (Admin)' });
 });
@@ -418,7 +429,7 @@ stocksRouter.post('/:id/invites', async (c) => {
   }
 
   const targetRole = (body.role === 'admin' || body.role === 'viewer') ? body.role : 'member';
-  const code = crypto.randomUUID().replace(/-/g, '').substring(0, 8).toUpperCase();
+  const code = generateRandomToken(6).toUpperCase();
   const days = Number(body.expiresInDays) || 7;
   const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
   const maxUses = Number(body.maxUses) || 10;
@@ -499,7 +510,36 @@ stocksRouter.post('/join', async (c) => {
     .get();
 
   if (existing) {
-    return c.json({ success: true, message: '您已經是此 Stock 的成員', stockId: stock.id });
+    return c.json({
+      success: true,
+      message: '您已經是此倉庫的成員',
+      stockId: stock.id,
+      stockName: stock.name,
+      icon: stock.icon,
+      stock: {
+        id: stock.id,
+        name: stock.name,
+        icon: stock.icon,
+        description: stock.description,
+        ownerId: stock.ownerId,
+        calendarToken: stock.calendarToken,
+        myRole: existing.role as StockRole,
+        createdAt: stock.createdAt,
+        updatedAt: stock.updatedAt,
+      },
+    });
+  }
+
+  // Atomically increment invite usedCount only if still under maxUses
+  const claimedInvite = await (db as any)
+    .update(stockInvites)
+    .set({ usedCount: sql`${stockInvites.usedCount} + 1` })
+    .where(and(eq(stockInvites.id, invite.id), lt(stockInvites.usedCount, stockInvites.maxUses)))
+    .returning()
+    .get();
+
+  if (!claimedInvite) {
+    return c.json({ error: '此邀請碼使用次數已達上限' }, 400);
   }
 
   const now = new Date().toISOString();
@@ -512,18 +552,23 @@ stocksRouter.post('/join', async (c) => {
     createdAt: now,
   }).run();
 
-  await db
-    .update(stockInvites)
-    .set({ usedCount: invite.usedCount + 1 })
-    .where(eq(stockInvites.id, invite.id))
-    .run();
-
   return c.json({
     success: true,
     message: `成功加入「${stock.name}」！`,
     stockId: stock.id,
     stockName: stock.name,
     icon: stock.icon,
+    stock: {
+      id: stock.id,
+      name: stock.name,
+      icon: stock.icon,
+      description: stock.description,
+      ownerId: stock.ownerId,
+      calendarToken: stock.calendarToken,
+      myRole: invite.role as StockRole,
+      createdAt: stock.createdAt,
+      updatedAt: stock.updatedAt,
+    },
   });
 });
 
@@ -550,9 +595,23 @@ stocksRouter.put('/:id/members/:memberUserId/role', async (c) => {
     return c.json({ error: '權限不足' }, 403);
   }
 
-  // Admin cannot promote to admin or change other admins
-  if (myMembership.role === 'admin' && newRole === 'admin') {
-    return c.json({ error: '只有 Owner 可以指派管理者 (Admin)' }, 403);
+  const targetMember = await db
+    .select()
+    .from(stockMembers)
+    .where(and(eq(stockMembers.stockId, stockId), eq(stockMembers.userId, targetMemberUserId)))
+    .get();
+
+  if (!targetMember) {
+    return c.json({ error: '成員不存在' }, 404);
+  }
+
+  if (targetMember.role === 'owner') {
+    return c.json({ error: '無法變更 Owner 的角色，請使用擁有權轉讓功能' }, 403);
+  }
+
+  // Admin cannot promote to admin or modify other admins
+  if (myMembership.role === 'admin' && (newRole === 'admin' || targetMember.role === 'admin')) {
+    return c.json({ error: '只有 Owner 可以指派或變更管理者 (Admin)' }, 403);
   }
 
   await db

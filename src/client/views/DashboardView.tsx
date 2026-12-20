@@ -280,7 +280,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      <p className="sm:hidden ui-meta text-[var(--app-muted)]">右滑物品：今天已換，可復原 · 左滑：更多操作。空白處左右滑可切換頁面。</p>
+      <p className="sm:hidden ui-meta text-[var(--app-muted)] hidden">右滑物品：今天已換，可復原 · 左滑：更多操作。空白處左右滑可切換頁面。</p>
 
       {/* Filter Drawer */}
       {showFilters && (
@@ -357,6 +357,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Items Section */}
       <section>
+        <h2 className="sr-only">{locale === 'zh-TW' ? '耗材清單' : 'Consumables List'}</h2>
         {filteredItems.length === 0 ? (
           <div className="app-surface rounded-xl border border-[var(--app-border)] p-8 text-center shadow-xs">
             <Package className="mx-auto mb-2 h-8 w-8 text-[var(--app-muted-low)]" />
@@ -436,7 +437,52 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )}
       </section>
 
-      {isSelecting && selectedIds.size > 0 && <div className="fixed bottom-24 left-3 right-3 z-40 mx-auto max-w-xl"><div className="app-surface flex items-center justify-between gap-2 rounded-2xl border p-2.5 shadow-xl"><div className="flex min-w-0 items-center gap-2"><span className="ui-button truncate font-bold">{t('selectedItems', { n: selectedIds.size })}</span><button type="button" onClick={selectAll} className="ui-button shrink-0 text-[var(--app-accent-strong)] font-bold">{selectedIds.size === filteredItems.length ? '取消全選' : '全選'}</button></div><div className="flex shrink-0 gap-1"><button type="button" disabled={batchActionLoading} onClick={batchReplace} className="app-primary ui-button min-h-11 rounded-xl px-2.5"><RotateCcw className="inline h-4 w-4" /></button><button type="button" disabled={batchActionLoading} onClick={() => batchStock(1)} className="app-control ui-button min-h-11 rounded-xl border px-2.5 font-bold">+1</button><button type="button" disabled={batchActionLoading} onClick={batchDelete} className="app-control min-h-11 rounded-xl border px-2.5 text-rose-600"><Trash2 className="h-4 w-4" /></button></div></div></div>}
+      {isSelecting && selectedIds.size > 0 && (
+        <div className="fixed bottom-24 left-3 right-3 z-40 mx-auto max-w-xl">
+          <div className="app-surface flex items-center justify-between gap-2 rounded-2xl border p-2.5 shadow-xl">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="ui-button truncate font-bold">{t('selectedItems', { n: selectedIds.size })}</span>
+              <button type="button" onClick={selectAll} className="ui-button shrink-0 text-[var(--app-accent-strong)] font-bold">
+                {selectedIds.size === filteredItems.length ? '取消全選' : '全選'}
+              </button>
+            </div>
+            <div className="flex shrink-0 gap-1.5">
+              <button
+                type="button"
+                disabled={batchActionLoading}
+                onClick={batchReplace}
+                aria-label="批次標記今天已換"
+                title="批次標記今天已換"
+                className="app-primary min-h-11 rounded-xl px-3 flex items-center gap-1 text-xs font-semibold"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>已換</span>
+              </button>
+              <button
+                type="button"
+                disabled={batchActionLoading}
+                onClick={() => batchStock(1)}
+                aria-label="批次增加備品 1 件"
+                title="批次增加備品 1 件"
+                className="app-control min-h-11 rounded-xl border px-3 text-xs font-bold"
+              >
+                備品+1
+              </button>
+              <button
+                type="button"
+                disabled={batchActionLoading}
+                onClick={batchDelete}
+                aria-label="批次刪除選取物品"
+                title="批次刪除選取物品"
+                className="app-control min-h-11 rounded-xl border px-3 flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400"
+              >
+                <Trash2 className="h-4 w-4" />
+                <span className="sr-only sm:not-sr-only">刪除</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

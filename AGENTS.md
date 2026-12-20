@@ -43,7 +43,7 @@
 1. **OpenSpec 變更管理**：
    - 依循 `.agent/skills/` 與 `openspec/` 規範進行提案（Propose）、規格定義（Specs）、實作套用（Apply）與歸檔（Archive）。
 2. **程式碼風格與架構**：
-   - Next.js (App Router) + TypeScript + Tailwind CSS。
+   - Vite + React 19 + TypeScript + Tailwind CSS 4（前端 PWA），Hono + Drizzle ORM + Cloudflare Workers / D1 / KV / R2（後端 API）。
    - 保留清晰的文件與型別定義。
 
 3. **日期與午夜邊界（Midnight Boundary）**：

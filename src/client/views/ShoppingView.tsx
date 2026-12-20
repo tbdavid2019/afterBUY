@@ -27,7 +27,7 @@ export const ShoppingView: React.FC<ShoppingViewProps> = ({
   // Filter items needing replenishment
   const restockItems = items.filter((i) => i.needsRestock);
 
-  const handleCopyList = () => {
+  const handleCopyList = async () => {
     if (restockItems.length === 0) return;
     const textList = restockItems
       .map((i) => {
@@ -37,9 +37,14 @@ export const ShoppingView: React.FC<ShoppingViewProps> = ({
       .join('\n');
     const fullText = `${t('appName')} - ${locale === 'zh-TW' ? '待採購耗材備品清單' : 'Shopping List'}:\n${textList}`;
 
-    navigator.clipboard.writeText(fullText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(fullText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setFeedback(locale === 'zh-TW' ? '無法存取剪貼簿，請手動選取複製' : 'Clipboard access failed.');
+      setTimeout(() => setFeedback(null), 3000);
+    }
   };
 
   const handleBatchReplenishAll = async () => {
@@ -50,7 +55,8 @@ export const ShoppingView: React.FC<ShoppingViewProps> = ({
       setFeedback(locale === 'zh-TW' ? '✨ 所有急需備品已全部 +1 補貨！' : '✨ All restock items replenished +1!');
       setTimeout(() => setFeedback(null), 3000);
     } catch (err: any) {
-      alert(err.message || (locale === 'zh-TW' ? '批次補庫存失敗' : 'Batch replenish failed'));
+      setFeedback(err.message || (locale === 'zh-TW' ? '批次補庫存失敗' : 'Batch replenish failed'));
+      setTimeout(() => setFeedback(null), 4000);
     } finally {
       setBatchLoading(false);
     }

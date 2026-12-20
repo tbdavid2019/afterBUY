@@ -244,7 +244,10 @@ export const ItemModal: React.FC<ItemModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) onClose();
+      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
+        if (hasUnsavedInput.current && !window.confirm('尚未儲存的內容會捨棄，確定關閉？')) return;
+        onClose();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);

@@ -1,7 +1,7 @@
 ---
 name: afterbuy-assistant
 description: AI Agent Skill for afterBUY (補貨日記) to manage household consumables, replacement cycles, expiration dates, period-after-opening (PAO), appliance warranties, preset template library, and backup spare inventory. Supports natural language queries, multi-dimensional special searches (out_of_stock, in_stock, needs_restock, due_today, due_soon, quantity_depleted), template lookups, one-tap replacements, restock logs, and usage tracking.
-version: 2026.10.07.1
+version: 2026.10.22.3
 ---
 
 # afterBUY Consumable & Inventory Management Agent Skill

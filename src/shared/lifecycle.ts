@@ -1,5 +1,38 @@
 import type { TrackingMode, HealthStatus, ActiveUnitInstance } from './types.ts';
-import { addBusinessDays, businessDate, businessDateDiff, parseBusinessDate } from './date.ts';
+import { addBusinessDays, businessDate, businessDateDiff, isValidBusinessDate, parseBusinessDate } from './date.ts';
+
+/**
+ * Safely parse activeUnitsData JSON string or array into ActiveUnitInstance[].
+ */
+export function parseActiveUnitsData(raw: ActiveUnitInstance[] | string | null | undefined): ActiveUnitInstance[] {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+/**
+ * Add months to a YYYY-MM-DD business date while clamping to month-end
+ * (e.g. 2026-01-31 + 1 month => 2026-02-28).
+ */
+export function addBusinessMonths(value: string, months: number): string {
+  const start = parseBusinessDate(value);
+  if (Number.isNaN(start.getTime())) return value;
+  const year = start.getUTCFullYear();
+  const month = start.getUTCMonth() + months;
+  const day = start.getUTCDate();
+  const targetYear = year + Math.floor(month / 12);
+  const targetMonth = ((month % 12) + 12) % 12;
+  const lastDayOfMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const due = new Date(Date.UTC(targetYear, targetMonth, Math.min(day, lastDayOfMonth)));
+  return due.toISOString().slice(0, 10);
+}
 
 /**
  * Calculates the next due date based on the item's tracking mode and start date.
@@ -16,6 +49,14 @@ export function computeNextDueDate(item: {
 }): string {
   const start = parseBusinessDate(item.startDate);
 
+  if (Number.isNaN(start.getTime())) {
+    return isValidBusinessDate(item.expiryDate)
+      ? item.expiryDate
+      : isValidBusinessDate(item.warrantyDate)
+        ? item.warrantyDate
+        : item.startDate;
+  }
+
   switch (item.trackingMode) {
     case 'cycle': {
       const days = item.cycleDays || 90;
@@ -29,8 +70,7 @@ export function computeNextDueDate(item: {
     }
     case 'pao': {
       const months = item.paoMonths || 6;
-      const due = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months, start.getUTCDate()));
-      return due.toISOString().slice(0, 10);
+      return addBusinessMonths(item.startDate, months);
     }
     case 'expiry': {
       return item.expiryDate || item.startDate;
@@ -68,18 +108,9 @@ export function computeActiveUnitsStatus(
   },
   referenceDate: Date = new Date()
 ): ActiveUnitInstance[] {
-  let units: ActiveUnitInstance[] = [];
-  if (Array.isArray(item.activeUnitsData)) {
-    units = item.activeUnitsData;
-  } else if (typeof item.activeUnitsData === 'string' && item.activeUnitsData.trim()) {
-    try {
-      units = JSON.parse(item.activeUnitsData);
-    } catch {
-      units = [];
-    }
-  }
+  const units = parseActiveUnitsData(item.activeUnitsData);
 
-  if (!Array.isArray(units) || units.length === 0) {
+  if (units.length === 0) {
     return [];
   }
 

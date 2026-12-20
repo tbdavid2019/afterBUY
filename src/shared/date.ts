@@ -16,8 +16,24 @@ export function businessDate(value: Date = new Date()): string {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
+export function isValidBusinessDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
 /** Parse a YYYY-MM-DD business date without applying the host timezone. */
 export function parseBusinessDate(value: string): Date {
+  if (!isValidBusinessDate(value)) {
+    return new Date(NaN);
+  }
   const [year, month, day] = value.split('-').map(Number);
   return new Date(Date.UTC(year, month - 1, day));
 }

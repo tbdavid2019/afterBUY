@@ -115,6 +115,7 @@ export const api = {
     dailyUsage?: number | null;
     quantityUnit?: string | null;
     activeUnits?: number;
+    activeUnitsData?: string | null;
     backupStock?: number;
     minStockAlert?: number;
     price?: number | null;
@@ -146,6 +147,7 @@ export const api = {
     dailyUsage: number | null;
     quantityUnit: string | null;
     activeUnits: number;
+    activeUnitsData: string | null;
     backupStock: number;
     minStockAlert: number;
     price: number | null;
@@ -365,7 +367,7 @@ export const api = {
     });
   },
 
-  async updateStock(id: string, data: { name?: string; description?: string; icon?: string }): Promise<{ success: boolean; stock: StockResponse }> {
+  async updateStock(id: string, data: { name?: string; description?: string; icon?: string }): Promise<{ success: boolean; message?: string }> {
     return request(`/stocks/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
@@ -394,7 +396,7 @@ export const api = {
     });
   },
 
-  async joinStock(code: string): Promise<{ success: boolean; stock: StockResponse }> {
+  async joinStock(code: string): Promise<{ success: boolean; message?: string; stockId: string; stockName?: string; icon?: string; stock: StockResponse }> {
     return request('/stocks/join', {
       method: 'POST',
       body: JSON.stringify({ code }),
@@ -432,7 +434,8 @@ export const api = {
 
   async createApiKey(
     name: string,
-    stockId?: string
+    stockId?: string,
+    scopes?: string
   ): Promise<{
     apiKey: {
       id: string;
@@ -442,13 +445,14 @@ export const api = {
       scopes: string[];
       createdAt: string;
       lastUsedAt: string | null;
+      isRevoked?: boolean;
     };
     rawKey: string;
     message: string;
   }> {
     return request('/keys', {
       method: 'POST',
-      body: JSON.stringify({ name, stockId: stockId || null }),
+      body: JSON.stringify({ name, stockId: stockId || null, scopes: scopes || 'read,write' }),
     });
   },
 

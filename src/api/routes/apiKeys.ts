@@ -1,11 +1,27 @@
 import { Hono } from 'hono';
-import { eq, and, desc, isNull } from 'drizzle-orm';
+import { eq, and, desc } from 'drizzle-orm';
 import { HonoEnv } from '../types.ts';
 import { requireAuth } from '../middleware/auth.ts';
-import { getDb, apiKeys, stocks, stockMembers } from '../db/index.ts';
+import { getDb, apiKeys, stockMembers } from '../db/index.ts';
 import { generateApiKey } from '../utils/apiKey.ts';
 
 const app = new Hono<HonoEnv>();
+
+const VALID_SCOPE_TOKENS = new Set(['read', 'write', 'read_only', 'read_write']);
+
+function normalizeScopes(raw?: string | string[]): string | null {
+  if (raw === undefined || raw === null || raw === '') return 'read,write';
+  const tokens = (Array.isArray(raw) ? raw : String(raw).split(','))
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (tokens.length === 0) return 'read,write';
+  if (tokens.some((t) => !VALID_SCOPE_TOKENS.has(t))) return null;
+  if (tokens.includes('read_only') && !tokens.includes('write') && !tokens.includes('read_write')) {
+    return 'read';
+  }
+  const hasWrite = tokens.includes('write') || tokens.includes('read_write');
+  return hasWrite ? 'read,write' : 'read';
+}
 
 app.use('*', requireAuth);
 app.use('*', async (c, next) => {
@@ -22,7 +38,7 @@ app.get('/', async (c) => {
   const user = c.get('user')!;
   const db = getDb(c.env.DB);
 
-  const rawKeys = await db
+  const rawKeys = await (db as any)
     .select({
       id: apiKeys.id,
       name: apiKeys.name,
@@ -35,14 +51,15 @@ app.get('/', async (c) => {
     })
     .from(apiKeys)
     .where(eq(apiKeys.userId, user.id))
-    .orderBy(desc(apiKeys.createdAt));
+    .orderBy(desc(apiKeys.createdAt))
+    .all();
 
-  const keys = rawKeys.map((k) => ({
+  const keys = rawKeys.map((k: any) => ({
     id: k.id,
     name: k.name,
     keyPrefix: k.keyPrefix,
     stockId: k.stockId,
-    scopes: k.scopes.split(',').map((s) => s.trim()),
+    scopes: String(k.scopes).split(',').map((s) => s.trim()).filter(Boolean),
     createdAt: k.createdAt,
     lastUsedAt: k.lastUsedAt,
     isRevoked: Boolean(k.revokedAt),
@@ -59,7 +76,7 @@ app.post('/', async (c) => {
   const user = c.get('user')!;
   const db = getDb(c.env.DB);
 
-  let body: { name?: string; stockId?: string; scopes?: string };
+  let body: { name?: string; stockId?: string; scopes?: string | string[] };
   try {
     body = await c.req.json();
   } catch {
@@ -85,7 +102,11 @@ app.post('/', async (c) => {
     }
   }
 
-  const scopes = body.scopes?.trim() || 'read,write';
+  const scopes = normalizeScopes(body.scopes);
+  if (!scopes) {
+    return c.json({ error: '無效的 API Key 權限範圍（僅支援 read、write、read_only）' }, 400);
+  }
+
   const { rawKey, keyPrefix, keyHash } = await generateApiKey();
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
@@ -110,8 +131,10 @@ app.post('/', async (c) => {
         name,
         keyPrefix,
         stockId,
-        scopes,
+        scopes: scopes.split(','),
         createdAt: now,
+        lastUsedAt: null,
+        isRevoked: false,
       },
       rawKey, // IMPORTANT: The user must copy this now; it cannot be retrieved later!
       message: '金鑰建立成功，請務必立即複製儲存，此明文金鑰將不再顯示。',
@@ -149,4 +172,5 @@ app.delete('/:id', async (c) => {
 
 export const apiKeysRouter = app;
 export default app;
+
 
