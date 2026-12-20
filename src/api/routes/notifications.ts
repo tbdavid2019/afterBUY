@@ -158,6 +158,14 @@ notificationsRouter.post('/push-subscribe', requireAuth, async (c) => {
   if (body.endpoint.length > 2048) {
     return c.json({ error: 'Push endpoint 長度超過限制' }, 400);
   }
+  if (
+    body.keys.p256dh.length > 256 ||
+    body.keys.auth.length > 128 ||
+    !/^[A-Za-z0-9_-]+=*$/.test(body.keys.p256dh) ||
+    !/^[A-Za-z0-9_-]+=*$/.test(body.keys.auth)
+  ) {
+    return c.json({ error: 'Push 訂閱金鑰格式無效' }, 400);
+  }
   try {
     const parsedEndpoint = new URL(body.endpoint);
     if (parsedEndpoint.protocol !== 'https:') {
@@ -277,10 +285,7 @@ export async function dispatchScheduledNotifications(
 
     // Respect preferredHour when running on hourly cron (manual triggers can opt out)
     if (!options?.ignorePreferredHour && preferredHour !== taipeiHour) {
-      // Allow legacy daily 00:00 UTC (08:00 Taipei) cron to still notify users on default hours (8 or 9)
-      if (!(taipeiHour === 8 && (preferredHour === 8 || preferredHour === 9))) {
-        continue;
-      }
+      continue;
     }
 
     const cycleExpiryAlert = settings?.cycleExpiryAlert !== undefined ? Boolean(settings.cycleExpiryAlert) : true;

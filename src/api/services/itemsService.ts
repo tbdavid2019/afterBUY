@@ -75,6 +75,9 @@ export async function getAccessibleItemsForUser(
     : isNull(items.deletedAt);
 
   if (options?.stockId) {
+    if (!accessibleStockIds.includes(options.stockId)) {
+      return [];
+    }
     return db
       .select()
       .from(items)
@@ -319,14 +322,32 @@ export function computeEnrichedItem(item: any, now: Date, stockMeta?: StockMeta)
 
 /**
  * Execute multiple Drizzle mutations atomically via D1 batch when available,
- * falling back to sequential execution for non-batch drivers.
+ * or invoke each builder's .run() in sequence for better-sqlite3 / local drivers.
  */
 export async function runAtomicBatch(db: any, statements: any[]): Promise<void> {
-  if (typeof db.batch === 'function' && statements.length > 0) {
+  if (statements.length === 0) return;
+  if (typeof db.batch === 'function') {
     await db.batch(statements);
     return;
   }
+  const execAll = () => {
+    for (const stmt of statements) {
+      if (stmt && typeof stmt.run === 'function') {
+        stmt.run();
+      } else {
+        throw new Error('Unsupported non-executable statement in runAtomicBatch fallback');
+      }
+    }
+  };
+  if (db.$client && typeof db.$client.transaction === 'function') {
+    db.$client.transaction(execAll)();
+    return;
+  }
   for (const stmt of statements) {
-    await stmt;
+    if (stmt && typeof stmt.run === 'function') {
+      await stmt.run();
+    } else {
+      await stmt;
+    }
   }
 }

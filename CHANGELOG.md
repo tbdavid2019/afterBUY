@@ -39,6 +39,14 @@
   - 新增 `useDialog` 與 `ConfirmDialog`，替換物品刪除與倉庫永久刪除之原生 `confirm()`/`prompt()`，補齊 `AuthModal`、`HistoryModal`、`StockSettingsModal`、`VersionNoticeModal` 與 API Key 彈窗的 `role="dialog"` / `aria-modal` / `Escape` 支援；`ItemCard` 零備品數字對比度強化為 `text-rose-700 dark:text-rose-400`；`DashboardView` 批次操作列補齊文字標籤與 `aria-label`；`ItemModal` `Escape` 遵守未儲存草稿確認；`AuthModal` 不再吞掉 Passkey 綁定錯誤；`ShoppingView` 補齊剪貼簿失敗處理。
   - `vite.config.ts` PWA `theme_color` / `background_color` 同步為 `#FFB010` / `#FFF9E8`；`index.css` 補上 `a:focus-visible` 與 `[role="button"]:focus-visible`。
 - **清理與文件測試同步**：移除不可達之 `PresetCatalogModal.tsx`；更新 `AGENTS.md` 技術棧描述、`README.md` 編號與過期截圖引用、`skill.md`/`openapi.json` 版本號；更新 `scripts/verify-full-system.ts`（10 表與顯式時區）及 `tests/lifecycle_and_auth.test.ts`，新增 `tests/audit_fixes.test.ts`。
+- **Codex + OMP 第一輪審查修復**：
+  - `getAccessibleItemsForUser` 與 `agentApi` 針對綁定 `stockId` 之 API Key 強制複驗倉庫成員資格，防止成員被移除後仍可讀取物品。
+  - `wrangler.toml` Cron 調整為每小時執行（`0 * * * *`），確保 `12:00` / `18:00` / `20:00` 等所有自訂通知時段皆能正常派發。
+  - `runAtomicBatch` 非 D1 fallback 改為於 `transaction` 內明確呼叫 `.run()`，修復本地 `better-sqlite3` 環境刪除倉庫與轉讓擁有權未實際執行的問題。
+  - `POST /api/stocks/join` 採用 `onConflictDoNothing`＋失敗補償遞減 `usedCount`，避免併發重複加入白白消耗邀請碼額度。
+  - `0010_indexes_and_constraints.sql` 在建立唯一索引前先去重保留最高權限與最早紀錄之成員列。
+  - `PUT /api/stocks/:id` 阻擋更新已軟刪除倉庫；`POST /api/stocks/:id/invites` 驗證 `expiresInDays`（1～365）與 `maxUses`（1～1000）須為有限正整數。
+  - `POST /api/notifications/push-subscribe` 補上 `p256dh` / `auth` 長度與 base64url 格式驗證，並補齊 `_journal.json` 結尾換行。
 
 ---
 

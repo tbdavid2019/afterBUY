@@ -7,9 +7,9 @@ compatibility_flags = ["nodejs_compat"]
 directory = "./dist"
 not_found_handling = "single-page-application"
 
-# Cloudflare Scheduled Triggers (Daily Cron at 08:00 AM UTC+8 = 00:00 UTC)
+# Cloudflare Scheduled Triggers (Hourly Cron to honor each user's configured preferredHour in Asia/Taipei)
 [triggers]
-crons = ["0 0 * * *"]
+crons = ["0 * * * *"]
 
 # ------------------------------------------------
 # Local Development Fallbacks

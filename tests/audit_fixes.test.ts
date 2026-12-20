@@ -11,7 +11,9 @@ import { isValidBusinessDate, parseBusinessDate } from '../src/shared/date.ts';
 import { addBusinessMonths, parseActiveUnitsData } from '../src/shared/lifecycle.ts';
 import {
   applyUnitReplacement,
+  getAccessibleItemsForUser,
   normalizeActiveUnitsPayload,
+  runAtomicBatch,
 } from '../src/api/services/itemsService.ts';
 
 describe('Security, Date & Service Audit Fixes', () => {
@@ -74,5 +76,39 @@ describe('Security, Date & Service Audit Fixes', () => {
     assert.equal(replaced.isMultiUnit, true);
     assert.equal(replaced.replacedUnitLabel, '主臥浴室');
     assert.equal(replaced.newStartDate, '2026-02-01');
+  });
+
+  it('denies getAccessibleItemsForUser when requested stockId is not accessible', async () => {
+    let queried = false;
+    const fakeDb = {
+      select() {
+        queried = true;
+        throw new Error('Should not query database for inaccessible stockId');
+      },
+    };
+    const result = await getAccessibleItemsForUser(fakeDb, 'u1', ['stock-a'], {
+      stockId: 'stock-removed',
+    });
+    assert.deepEqual(result, []);
+    assert.equal(queried, false);
+  });
+
+  it('executes .run() inside transaction in runAtomicBatch non-D1 fallback', async () => {
+    const calls: string[] = [];
+    const fakeDb = {
+      $client: {
+        transaction(fn: () => void) {
+          return () => {
+            calls.push('begin');
+            fn();
+            calls.push('commit');
+          };
+        },
+      },
+    };
+    const stmt1 = { run: () => calls.push('stmt1') };
+    const stmt2 = { run: () => calls.push('stmt2') };
+    await runAtomicBatch(fakeDb, [stmt1, stmt2]);
+    assert.deepEqual(calls, ['begin', 'stmt1', 'stmt2', 'commit']);
   });
 });

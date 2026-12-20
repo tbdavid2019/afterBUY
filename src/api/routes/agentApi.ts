@@ -531,11 +531,14 @@ agentApiRouter.get('/items', async (c) => {
 
   const { stockIds: accessibleStockIds, stockMetaMap } = await getAccessibleStocksForUser(db, user.id);
 
-  // Validate stock filter & apiKey scope (prevent IDOR or cross-tenant leakage)
+  // Validate stock filter & apiKey scope (prevent IDOR or cross-tenant leakage after membership removal)
   let targetStockId: string | undefined;
   if (apiKey?.stockId) {
     if (requestedStockId && requestedStockId !== apiKey.stockId) {
       return c.json({ error: '此 API Key 僅限存取特定空間' }, 403);
+    }
+    if (!accessibleStockIds.includes(apiKey.stockId)) {
+      return c.json({ error: '您已不具此 API Key 綁定倉庫的存取權限' }, 403);
     }
     targetStockId = apiKey.stockId;
   } else if (requestedStockId) {

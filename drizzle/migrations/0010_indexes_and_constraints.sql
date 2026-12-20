@@ -1,3 +1,27 @@
+-- Deduplicate any pre-existing (stock_id, user_id) memberships before adding the unique constraint.
+-- Keeps the highest-privilege role (owner > admin > member > viewer) and earliest created_at.
+DELETE FROM stock_members
+WHERE id NOT IN (
+  SELECT id FROM (
+    SELECT
+      id,
+      ROW_NUMBER() OVER (
+        PARTITION BY stock_id, user_id
+        ORDER BY
+          CASE role
+            WHEN 'owner' THEN 0
+            WHEN 'admin' THEN 1
+            WHEN 'member' THEN 2
+            ELSE 3
+          END,
+          created_at ASC,
+          id ASC
+      ) AS rn
+    FROM stock_members
+  )
+  WHERE rn = 1
+);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_items_stock_deleted ON items (stock_id, deleted_at);
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_items_user_deleted ON items (user_id, deleted_at);

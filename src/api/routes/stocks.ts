@@ -304,12 +304,22 @@ stocksRouter.put('/:id', async (c) => {
     return c.json({ error: '只有 Owner 或 Admin 可以修改此 Stock' }, 403);
   }
 
+  const stock = await db
+    .select()
+    .from(stocks)
+    .where(and(eq(stocks.id, stockId), isNull(stocks.deletedAt)))
+    .get();
+
+  if (!stock) {
+    return c.json({ error: '倉庫不存在或已被解散' }, 404);
+  }
+
   const updates: any = { updatedAt: new Date().toISOString() };
   if (body.name !== undefined) updates.name = String(body.name).trim();
   if (body.icon !== undefined) updates.icon = String(body.icon).trim() || '📦';
   if (body.description !== undefined) updates.description = String(body.description).trim() || null;
 
-  await db.update(stocks).set(updates).where(eq(stocks.id, stockId)).run();
+  await db.update(stocks).set(updates).where(and(eq(stocks.id, stockId), isNull(stocks.deletedAt))).run();
 
   return c.json({ success: true, message: 'Stock 已更新' });
 });
@@ -430,9 +440,17 @@ stocksRouter.post('/:id/invites', async (c) => {
 
   const targetRole = (body.role === 'admin' || body.role === 'viewer') ? body.role : 'member';
   const code = generateRandomToken(6).toUpperCase();
-  const days = Number(body.expiresInDays) || 7;
+  const rawDays = body.expiresInDays !== undefined ? Number(body.expiresInDays) : 7;
+  if (!Number.isFinite(rawDays) || !Number.isInteger(rawDays) || rawDays < 1 || rawDays > 365) {
+    return c.json({ error: '邀請碼有效天數須為 1～365 的整數' }, 400);
+  }
+  const days = rawDays;
   const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-  const maxUses = Number(body.maxUses) || 10;
+  const rawMaxUses = body.maxUses !== undefined ? Number(body.maxUses) : 10;
+  if (!Number.isFinite(rawMaxUses) || !Number.isInteger(rawMaxUses) || rawMaxUses < 1 || rawMaxUses > 1000) {
+    return c.json({ error: '邀請碼使用次數上限須為 1～1000 的整數' }, 400);
+  }
+  const maxUses = rawMaxUses;
   const now = new Date().toISOString();
 
   const inviteId = crypto.randomUUID();
@@ -530,7 +548,7 @@ stocksRouter.post('/join', async (c) => {
     });
   }
 
-  // Atomically increment invite usedCount only if still under maxUses
+  // Atomically claim an invite slot only if still under maxUses
   const claimedInvite = await (db as any)
     .update(stockInvites)
     .set({ usedCount: sql`${stockInvites.usedCount} + 1` })
@@ -543,14 +561,64 @@ stocksRouter.post('/join', async (c) => {
   }
 
   const now = new Date().toISOString();
-  await db.insert(stockMembers).values({
-    id: crypto.randomUUID(),
-    stockId: stock.id,
-    userId: user.id,
-    role: invite.role,
-    nickname: body.nickname ? String(body.nickname).trim() : '新成員',
-    createdAt: now,
-  }).run();
+  let insertedMember: any;
+  try {
+    insertedMember = await (db as any)
+      .insert(stockMembers)
+      .values({
+        id: crypto.randomUUID(),
+        stockId: stock.id,
+        userId: user.id,
+        role: invite.role,
+        nickname: body.nickname ? String(body.nickname).trim() : '新成員',
+        createdAt: now,
+      })
+      .onConflictDoNothing({ target: [stockMembers.stockId, stockMembers.userId] })
+      .returning()
+      .get();
+  } catch (err) {
+    // Compensate invite slot if insert unexpectedly failed
+    await (db as any)
+      .update(stockInvites)
+      .set({ usedCount: sql`MAX(0, ${stockInvites.usedCount} - 1)` })
+      .where(eq(stockInvites.id, invite.id))
+      .run();
+    throw err;
+  }
+
+  if (!insertedMember) {
+    // Concurrent duplicate join: release the extra claimed invite slot cleanly
+    await (db as any)
+      .update(stockInvites)
+      .set({ usedCount: sql`MAX(0, ${stockInvites.usedCount} - 1)` })
+      .where(eq(stockInvites.id, invite.id))
+      .run();
+
+    const currentMember = await db
+      .select()
+      .from(stockMembers)
+      .where(and(eq(stockMembers.stockId, stock.id), eq(stockMembers.userId, user.id)))
+      .get();
+
+    return c.json({
+      success: true,
+      message: '您已經是此倉庫的成員',
+      stockId: stock.id,
+      stockName: stock.name,
+      icon: stock.icon,
+      stock: {
+        id: stock.id,
+        name: stock.name,
+        icon: stock.icon,
+        description: stock.description,
+        ownerId: stock.ownerId,
+        calendarToken: stock.calendarToken,
+        myRole: (currentMember?.role || invite.role) as StockRole,
+        createdAt: stock.createdAt,
+        updatedAt: stock.updatedAt,
+      },
+    });
+  }
 
   return c.json({
     success: true,
