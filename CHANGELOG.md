@@ -47,6 +47,8 @@
   - `0010_indexes_and_constraints.sql` 在建立唯一索引前先去重保留最高權限與最早紀錄之成員列。
   - `PUT /api/stocks/:id` 阻擋更新已軟刪除倉庫；`POST /api/stocks/:id/invites` 驗證 `expiresInDays`（1～365）與 `maxUses`（1～1000）須為有限正整數。
   - `POST /api/notifications/push-subscribe` 補上 `p256dh` / `auth` 長度與 base64url 格式驗證，並補齊 `_journal.json` 結尾換行。
+- **Codex + OMP 第二輪審查修復**：
+  - 修復 `POST /api/notifications/push-subscribe` 與前端 `subscribePush` 之 Base64 / Base64URL 編碼不相容問題（接受並正規化標準 Base64 與 Base64URL，前端亦改輸出 Base64URL），並加入執行期 `typeof === 'string'` 型別驗證，防止非字串 JSON 繞過格式檢查。
 
 ---
 

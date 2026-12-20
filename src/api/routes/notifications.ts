@@ -141,33 +141,60 @@ notificationsRouter.get('/vapid-key', async (c) => {
 });
 
 // 4. Register Web Push Subscription (reject cross-user endpoint hijacking)
+function normalizePushKey(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(trimmed)) return null;
+  // Reject mixed standard Base64 and Base64URL alphabets in the same token
+  if (/[+/]/.test(trimmed) && /[-_]/.test(trimmed)) return null;
+  const standardBase64 = trimmed.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = standardBase64.length % 4 === 0
+    ? standardBase64
+    : standardBase64 + '='.repeat(4 - (standardBase64.length % 4));
+  try {
+    const decoded = atob(padded);
+    if (decoded.length === 0) return null;
+    return trimmed.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  } catch {
+    return null;
+  }
+}
+
 notificationsRouter.post('/push-subscribe', requireAuth, async (c) => {
   const user = c.get('user')!;
   const body = await c.req.json<{
-    endpoint: string;
-    keys: {
-      p256dh: string;
-      auth: string;
+    endpoint?: unknown;
+    keys?: {
+      p256dh?: unknown;
+      auth?: unknown;
     };
   }>();
 
-  if (!body.endpoint || !body.keys?.p256dh || !body.keys?.auth) {
+  if (
+    typeof body.endpoint !== 'string' ||
+    typeof body.keys?.p256dh !== 'string' ||
+    typeof body.keys?.auth !== 'string' ||
+    !body.endpoint.trim() ||
+    !body.keys.p256dh.trim() ||
+    !body.keys.auth.trim()
+  ) {
     return c.json({ error: '無效的 Push 訂閱參數' }, 400);
   }
 
-  if (body.endpoint.length > 2048) {
+  const endpoint = body.endpoint.trim();
+  if (endpoint.length > 2048) {
     return c.json({ error: 'Push endpoint 長度超過限制' }, 400);
   }
-  if (
-    body.keys.p256dh.length > 256 ||
-    body.keys.auth.length > 128 ||
-    !/^[A-Za-z0-9_-]+=*$/.test(body.keys.p256dh) ||
-    !/^[A-Za-z0-9_-]+=*$/.test(body.keys.auth)
-  ) {
+  if (body.keys.p256dh.length > 256 || body.keys.auth.length > 128) {
+    return c.json({ error: 'Push 訂閱金鑰長度超過限制' }, 400);
+  }
+  const normalizedP256dh = normalizePushKey(body.keys.p256dh);
+  const normalizedAuth = normalizePushKey(body.keys.auth);
+  if (!normalizedP256dh || !normalizedAuth) {
     return c.json({ error: 'Push 訂閱金鑰格式無效' }, 400);
   }
+
   try {
-    const parsedEndpoint = new URL(body.endpoint);
+    const parsedEndpoint = new URL(endpoint);
     if (parsedEndpoint.protocol !== 'https:') {
       return c.json({ error: 'Push endpoint 必須使用 HTTPS' }, 400);
     }
@@ -181,7 +208,7 @@ notificationsRouter.post('/push-subscribe', requireAuth, async (c) => {
   const existing = await db
     .select()
     .from(pushSubscriptions)
-    .where(eq(pushSubscriptions.endpoint, body.endpoint))
+    .where(eq(pushSubscriptions.endpoint, endpoint))
     .get();
 
   if (existing) {
@@ -191,17 +218,17 @@ notificationsRouter.post('/push-subscribe', requireAuth, async (c) => {
     await db
       .update(pushSubscriptions)
       .set({
-        p256dh: body.keys.p256dh,
-        auth: body.keys.auth,
+        p256dh: normalizedP256dh,
+        auth: normalizedAuth,
       })
-      .where(eq(pushSubscriptions.endpoint, body.endpoint));
+      .where(eq(pushSubscriptions.endpoint, endpoint));
   } else {
     await db.insert(pushSubscriptions).values({
       id: crypto.randomUUID(),
       userId: user.id,
-      endpoint: body.endpoint,
-      p256dh: body.keys.p256dh,
-      auth: body.keys.auth,
+      endpoint,
+      p256dh: normalizedP256dh,
+      auth: normalizedAuth,
       createdAt: nowIso,
     });
   }

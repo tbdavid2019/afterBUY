@@ -278,8 +278,16 @@ export const api = {
     const rawKey = subscription.getKey ? subscription.getKey('p256dh') : null;
     const rawAuth = subscription.getKey ? subscription.getKey('auth') : null;
 
-    const p256dh = rawKey ? btoa(String.fromCharCode(...new Uint8Array(rawKey))) : '';
-    const auth = rawAuth ? btoa(String.fromCharCode(...new Uint8Array(rawAuth))) : '';
+    const toBase64Url = (buf: ArrayBuffer | null) =>
+      buf
+        ? btoa(String.fromCharCode(...new Uint8Array(buf)))
+            .replace(/\+/g, '-')
+            .replace(/\//g, '_')
+            .replace(/=+$/g, '')
+        : '';
+
+    const p256dh = toBase64Url(rawKey);
+    const auth = toBase64Url(rawAuth);
 
     return request('/notifications/push-subscribe', {
       method: 'POST',
