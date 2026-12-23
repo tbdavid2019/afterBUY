@@ -4,6 +4,16 @@
 
 ---
 
+## 2026-12-23
+
+### Added
+- 新增 `.github/workflows/deploy.yml`：`main` push 與手動觸發會執行測試、建置前端資產，並使用 GitHub Secrets 部署 `david` Cloudflare Workers 正式環境。
+
+### Changed
+- 正式環境 D1 遷移維持明確手動執行（`pnpm db:migrate:david`），避免部署流程在未審查 schema 變更時直接修改 production database。
+
+---
+
 ## 2026-12-20
 
 ### Removed

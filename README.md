@@ -226,6 +226,8 @@ pnpm deploy:david
 pnpm db:migrate:david
 ```
 
+推送到 `main` 或從 GitHub Actions 手動觸發 `Deploy afterBUY to Cloudflare Workers` 也會執行 `pnpm test`、`pnpm build`，再以 `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID` Secrets 部署 `david` 環境。D1 遷移不會在自動部署中執行；確認 SQL 與 production 狀態後，再明確執行 `pnpm db:migrate:david`。
+
 ---
 
 ## 📜 開源授權
