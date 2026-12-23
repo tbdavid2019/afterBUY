@@ -48,7 +48,7 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.4",
     "vite-plugin-pwa": "^2.0.0",
-    "wrangler": "^4.156.2"
+    "wrangler": "^4.177.0"
   },
   "pnpm": {
     "overrides": {
@@ -57,6 +57,7 @@
       "minimatch": "11.0.10",
       "glob": "14.0.6",
       "esbuild": "0.25.0",
+      "wrangler>esbuild": "0.28.2",
       "deepmerge": "npm:@stackline/deepmerge@1.1.0"
     }
   }

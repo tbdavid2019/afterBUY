@@ -11,6 +11,7 @@
 
 ### Changed
 - 正式環境 D1 遷移維持明確手動執行（`pnpm db:migrate:david`），避免部署流程在未審查 schema 變更時直接修改 production database。
+- 將 Wrangler lock 至 `4.177.0`，並將 `esbuild` `0.28.2` override 限定於 Wrangler，修正 Workers deploy bundler 與全域前端工具 override 的版本衝突。
 
 ---
 
