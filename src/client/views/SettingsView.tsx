@@ -36,6 +36,7 @@ import { api } from '../api.ts';
 import { useTranslation } from '../i18n/index.tsx';
 import { type ThemeMode, type ThemePalette } from '../utils/theme.ts';
 import { businessDate } from '../../shared/date.ts';
+import { useImeGuard } from '../utils/ime.ts';
 
 interface SettingsViewProps {
   user: UserSession | null;
@@ -64,6 +65,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenVersionNotice,
   onOpenPresetCatalog,
 }) => {
+  const ime = useImeGuard();
   const [copied, setCopied] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [enrollingPasskey, setEnrollingPasskey] = useState(false);
@@ -1200,7 +1202,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <form onSubmit={handleCreateApiKey} className="space-y-3.5">
+            <form {...ime.formProps} onSubmit={handleCreateApiKey} className="space-y-3.5">
               <div>
                 <label className="ui-meta text-[var(--app-muted)] text-xs block mb-1 font-medium">
                   金鑰名稱 / 用途

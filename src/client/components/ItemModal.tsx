@@ -25,6 +25,7 @@ import { ItemBrandBadge } from './ItemBrandBadge.tsx';
 import { api } from '../api.ts';
 import { useTranslation } from '../i18n/index.tsx';
 import { useSwipeGesture } from '../hooks/useSwipeGesture.ts';
+import { useImeGuard } from '../utils/ime.ts';
 
 const PRESET_CATEGORIES = [
   { id: 'all', label: '全部' },
@@ -73,6 +74,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
   onDirectAdd,
 }) => {
   const { t } = useTranslation();
+  const ime = useImeGuard();
   const [activeTab, setActiveTab] = useState<'presets' | 'form'>('presets');
   const [selectedPresetName, setSelectedPresetName] = useState<string | null>(null);
   const [presetSearch, setPresetSearch] = useState('');
@@ -884,7 +886,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
           </div>
         ) : (
           /* Tab 2: Custom Form Body */
-          <form onChangeCapture={() => { hasUnsavedInput.current = true; }} onClickCapture={(event) => { if ((event.target as HTMLElement).closest('button')) hasUnsavedInput.current = true; }} onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
+          <form {...ime.formProps} onChangeCapture={() => { hasUnsavedInput.current = true; }} onClickCapture={(event) => { if ((event.target as HTMLElement).closest('button')) hasUnsavedInput.current = true; }} onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
             {!user && (
               <div className="app-primary-soft border rounded-xl px-3.5 py-2.5 ui-meta flex items-center gap-2">
                 <Sparkles className="w-4 h-4 shrink-0 text-[var(--app-accent-strong)]" />

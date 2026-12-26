@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { useDialog } from '../hooks/useDialog.ts';
+import { useImeGuard } from '../utils/ime.ts';
 
 export interface ConfirmDialogProps {
   isOpen: boolean;
@@ -32,6 +33,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onCancel,
 }) => {
   const [typedText, setTypedText] = useState('');
+  const ime = useImeGuard();
   const { containerRef } = useDialog({ isOpen, onClose: onCancel });
 
   useEffect(() => {
@@ -90,8 +92,11 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               onChange={(e) => setTypedText(e.target.value)}
               placeholder={matchPlaceholder || requireMatchText}
               className="w-full px-3 py-2.5 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-subtle)] text-[var(--app-text)] text-base focus:outline-hidden focus:ring-2 focus:ring-rose-500"
+              onCompositionStart={ime.onCompositionStart}
+              onCompositionEnd={ime.onCompositionEnd}
+              onBlur={ime.onBlur}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && canConfirm) {
+                if (e.key === 'Enter' && !ime.isBlocking(e.nativeEvent) && canConfirm) {
                   onConfirm();
                 }
               }}

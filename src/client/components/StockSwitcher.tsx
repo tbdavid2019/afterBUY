@@ -17,6 +17,7 @@ import { StockResponse } from '../../shared/types.ts';
 import { useTranslation } from '../i18n/index.tsx';
 import { api } from '../api.ts';
 import { StockIcon, STOCK_ICON_LIST } from './StockIcon.tsx';
+import { useImeGuard } from '../utils/ime.ts';
 
 interface StockSwitcherProps {
   currentStockId: string;
@@ -36,6 +37,7 @@ export const StockSwitcher: React.FC<StockSwitcherProps> = ({
   variant = 'title',
 }) => {
   const { t, locale } = useTranslation();
+  const ime = useImeGuard();
   const [isOpen, setIsOpen] = useState(false);
   const [mode, setMode] = useState<'list' | 'create' | 'join'>('list');
 
@@ -318,7 +320,7 @@ export const StockSwitcher: React.FC<StockSwitcherProps> = ({
 
           {/* Mode: Create Stock */}
           {mode === 'create' && (
-            <form onSubmit={handleCreate} className="space-y-4">
+            <form {...ime.formProps} onSubmit={handleCreate} className="space-y-4">
               <div>
                 <label className="block ui-meta font-semibold text-[var(--app-text)] mb-1.5">
                   {t('stockIcon')}
@@ -397,7 +399,7 @@ export const StockSwitcher: React.FC<StockSwitcherProps> = ({
 
           {/* Mode: Join Stock */}
           {mode === 'join' && (
-            <form onSubmit={handleJoin} className="space-y-4">
+            <form {...ime.formProps} onSubmit={handleJoin} className="space-y-4">
               <div>
                 <label className="block ui-meta font-semibold text-[var(--app-text)] mb-1">
                   {t('inviteCode')} (8 碼英數字)

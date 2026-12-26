@@ -23,6 +23,7 @@ import { api } from '../api.ts';
 import { StockIcon, STOCK_ICON_LIST } from './StockIcon.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { useDialog } from '../hooks/useDialog.ts';
+import { useImeGuard } from '../utils/ime.ts';
 
 interface StockSettingsModalProps {
   isOpen: boolean;
@@ -42,6 +43,7 @@ export const StockSettingsModal: React.FC<StockSettingsModalProps> = ({
   onStockDeleted,
 }) => {
   const { t, locale } = useTranslation();
+  const ime = useImeGuard();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -347,7 +349,7 @@ export const StockSettingsModal: React.FC<StockSettingsModalProps> = ({
                   <span>基本資訊</span>
                 </h4>
 
-                <form onSubmit={handleSaveDetails} className="space-y-3">
+                <form {...ime.formProps} onSubmit={handleSaveDetails} className="space-y-3">
                   <div>
                     <label className="block text-sm font-semibold text-[var(--app-text)] mb-1.5">
                       {t('stockIcon')}

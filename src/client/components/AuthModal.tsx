@@ -3,6 +3,7 @@ import { X, Fingerprint, Mail, KeyRound, ArrowRight, ShieldCheck, Loader2, Spark
 import { api } from '../api.ts';
 import { UserSession } from '../../shared/types.ts';
 import { useTranslation } from '../i18n/index.tsx';
+import { useImeGuard } from '../utils/ime.ts';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -12,6 +13,7 @@ interface AuthModalProps {
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSuccess }) => {
   const { t } = useTranslation();
+  const ime = useImeGuard();
   const [email, setEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [step, setStep] = useState<'email' | 'otp' | 'prompt_passkey'>('email');
@@ -191,7 +193,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             </div>
 
             {/* Email OTP Input Form */}
-            <form onSubmit={handleSendOtp} className="space-y-3">
+            <form {...ime.formProps} onSubmit={handleSendOtp} className="space-y-3">
               <div>
                 <label className="block ui-label font-semibold text-[var(--app-text)] mb-1">電子信箱 Email</label>
                 <div className="relative">
@@ -244,7 +246,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
               </div>
             )}
 
-            <form onSubmit={handleVerifyOtp} className="space-y-4">
+            <form {...ime.formProps} onSubmit={handleVerifyOtp} className="space-y-4">
               <div>
                 <input
                   type="text"
