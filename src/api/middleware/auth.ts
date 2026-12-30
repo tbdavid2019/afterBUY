@@ -1,13 +1,13 @@
 import { createMiddleware } from 'hono/factory';
 import { getCookie } from 'hono/cookie';
 import { eq, and, isNull } from 'drizzle-orm';
-import { HonoEnv } from '../types.ts';
+import type { HonoEnv } from '../types.ts';
 import { verifySessionToken } from '../utils/auth.ts';
 import { hashApiKey, isValidApiKeyFormat } from '../utils/apiKey.ts';
-import { getDb, apiKeys, users } from '../db/index.ts';
+import { getDb, ensureApiKeySchema, apiKeys, users } from '../db/index.ts';
 
 export const requireAuth = createMiddleware<HonoEnv>(async (c, next) => {
-  // 1. Check Authorization Bearer header (for API Keys)
+  // 1. Check Authorization Bearer header (for API Keys / PAT Tokens)
   const authHeader = c.req.header('Authorization');
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice(7).trim();
@@ -16,9 +16,10 @@ export const requireAuth = createMiddleware<HonoEnv>(async (c, next) => {
       // API Keys are strictly designated for the Agent API (/api/v1/*)
       const path = c.req.path;
       if (!path.startsWith('/api/v1')) {
-        return c.json({ error: 'API Key 僅限調用 /api/v1/* 外部 Agent 接口' }, 403);
+        return c.json({ error: 'PAT Token 僅限調用 /api/v1/* 外部 Agent 接口' }, 403);
       }
 
+      await ensureApiKeySchema(c.env.DB);
       const db = getDb(c.env.DB);
       const keyHash = await hashApiKey(token);
 
@@ -29,7 +30,11 @@ export const requireAuth = createMiddleware<HonoEnv>(async (c, next) => {
         .limit(1);
 
       if (!keyRecord) {
-        return c.json({ error: '無效或已撤銷的 API Key (Invalid or revoked API key)' }, 401);
+        return c.json({ error: '無效或已撤銷的 PAT Token (Invalid or revoked PAT token)' }, 401);
+      }
+
+      if (keyRecord.expiresAt && new Date(keyRecord.expiresAt).getTime() <= Date.now()) {
+        return c.json({ error: 'PAT Token 已過期，請至設定頁面續期或重新建立 (PAT token expired)' }, 401);
       }
 
       // Find owning user

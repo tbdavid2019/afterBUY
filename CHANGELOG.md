@@ -6,7 +6,19 @@
 
 ## 2026-12-30
 
+### Added
+- **Dashboard 多維度排序功能（`src/client/utils/sortItems.ts`、`src/client/views/DashboardView.tsx`）**：
+  - 支援依急迫度 / 到期日（`due`）、備品庫存（`stock`）、名稱（`name`）、啟用 / 購買日（`startDate`）與價格（`price`）進行升冪／降冪排序，並將排序偏好記憶於 `localStorage`。
+  - 提供工具列排序選單（支援清單與網格檢視及 `Escape` 關閉），並可於桌面版表格直接點擊欄標題切換排序。
+- **多 LLM Agent PAT Token 與期限管理（`drizzle/migrations/0011_api_key_expiration.sql`、`src/api/routes/apiKeys.ts`、`src/api/middleware/auth.ts`、`src/client/views/SettingsView.tsx`）**：
+  - 支援為多位 AI Agent（Claude、ChatGPT、Cursor、OpenClaw 等）核發獨立 PAT Token（`ab_live_...`），分別設定讀寫權限、綁定空間與有效期限（30 / 90 / 180 / 365 天或永不過期）。
+  - 新增 `PATCH /api/keys/:id`（改名、改權限、續期重設到期日）、`POST /api/keys/:id/rotate`（即時輪替密鑰並作廢舊 Token），以及 `GET /api/keys`、`DELETE /api/keys/:id` 過期管理與 `ensureApiKeySchema` 線上 D1 自動補齊欄位機制；逾期 PAT 呼叫 API 時會回傳 `401`。
+  - 設定頁新增 Agent 快速範本按鈕、即將到期／已過期狀態徽章、編輯續期彈窗，以及包含 PAT Token 與 `/skill.md`、`/llms.txt`、`/api/v1/openapi.json` 的一鍵複製 Agent 啟動指令。
+
 ### Changed
+- **依緊急程度區分操作按鈕視覺層級（`src/client/components/ItemCard.tsx`）**：
+  - 網格卡片與清單列的主要操作按鈕（「開新備品」、「換新」、「今天已換」）依狀態套用不同語意色：已逾期為實心玫瑰紅、即將／今日到期為實心琥珀黃、備品待用為細框強調、正常週期或已延後則為低干擾中性框線按鈕。
+- **同步 AI Agent 規範文件（`src/api/docs/skillDoc.ts`、`public/skill.md`、`public/llms.txt`、`public/llms-full.txt`）**：補充多 Agent PAT Token 驗證、權限隔離、到期 `401` 處理與續期指引。
 - **精簡每日摘要與驗證信件（`src/api/utils/digestEmail.ts`、`src/api/routes/notifications.ts`、`src/api/routes/auth.ts`）**：
   - 將每日摘要改以表格欄位（`品項 / 狀態 / 備品`、`品項 / 現有 / 門檻`、`品項 / 剩餘 / 可用`）呈現，消除逐列重複的「剩餘」「預估可用」前綴標籤。
   - 當待處理項目屬於單一空間時，僅於摘要副標題顯示一次空間名稱；多空間時才於品項下方附註空間。

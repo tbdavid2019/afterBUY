@@ -424,8 +424,8 @@ export const api = {
     });
   },
 
-  // --- API Keys API ---
-  async listApiKeys(): Promise<{
+  // --- PAT Token / API Keys API ---
+  async listApiKeys(includeRevoked = false): Promise<{
     keys: Array<{
       id: string;
       name: string;
@@ -433,17 +433,22 @@ export const api = {
       stockId: string | null;
       scopes: string[];
       createdAt: string;
+      expiresAt: string | null;
       lastUsedAt: string | null;
+      revokedAt?: string | null;
       isRevoked: boolean;
+      isExpired: boolean;
+      status: 'active' | 'expired' | 'revoked';
     }>;
   }> {
-    return request('/keys');
+    return request(`/keys?includeRevoked=${includeRevoked ? 'true' : 'false'}`);
   },
 
   async createApiKey(
     name: string,
     stockId?: string,
-    scopes?: string
+    scopes?: string,
+    expiresInDays?: number | null
   ): Promise<{
     apiKey: {
       id: string;
@@ -452,20 +457,84 @@ export const api = {
       stockId: string | null;
       scopes: string[];
       createdAt: string;
+      expiresAt: string | null;
       lastUsedAt: string | null;
-      isRevoked?: boolean;
+      isRevoked: boolean;
+      isExpired: boolean;
+      status: 'active' | 'expired' | 'revoked';
     };
     rawKey: string;
     message: string;
   }> {
     return request('/keys', {
       method: 'POST',
-      body: JSON.stringify({ name, stockId: stockId || null, scopes: scopes || 'read,write' }),
+      body: JSON.stringify({
+        name,
+        stockId: stockId || null,
+        scopes: scopes || 'read,write',
+        expiresInDays: expiresInDays === undefined ? 90 : expiresInDays,
+      }),
     });
   },
 
-  async revokeApiKey(id: string): Promise<{ success: boolean; message: string }> {
+  async updateApiKey(
+    id: string,
+    data: {
+      name?: string;
+      stockId?: string | null;
+      scopes?: string;
+      expiresInDays?: number | null;
+      expiresAt?: string | null;
+    }
+  ): Promise<{
+    apiKey: {
+      id: string;
+      name: string;
+      keyPrefix: string;
+      stockId: string | null;
+      scopes: string[];
+      createdAt: string;
+      expiresAt: string | null;
+      lastUsedAt: string | null;
+      isRevoked: boolean;
+      isExpired: boolean;
+      status: 'active' | 'expired' | 'revoked';
+    };
+  }> {
     return request(`/keys/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async rotateApiKey(
+    id: string,
+    expiresInDays?: number | null
+  ): Promise<{
+    apiKey: {
+      id: string;
+      name: string;
+      keyPrefix: string;
+      stockId: string | null;
+      scopes: string[];
+      createdAt: string;
+      expiresAt: string | null;
+      lastUsedAt: string | null;
+      isRevoked: boolean;
+      isExpired: boolean;
+      status: 'active' | 'expired' | 'revoked';
+    };
+    rawKey: string;
+    message: string;
+  }> {
+    return request(`/keys/${id}/rotate`, {
+      method: 'POST',
+      body: JSON.stringify(expiresInDays !== undefined ? { expiresInDays } : {}),
+    });
+  },
+
+  async revokeApiKey(id: string, permanent = false): Promise<{ success: boolean; message: string }> {
+    return request(`/keys/${id}${permanent ? '?permanent=true' : ''}`, {
       method: 'DELETE',
     });
   },

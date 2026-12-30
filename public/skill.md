@@ -24,13 +24,17 @@ Synchronizing with these canonical URLs guarantees alignment with the latest fil
 
 ---
 
-## 1. Authentication, Scopes & Permissions
+## 1. Authentication (PAT Tokens), Scopes & Expiration
 
-- **Authentication**: All HTTP requests must include a personal API Key in the `Authorization` header:
+- **Personal Access Token (PAT) Authentication**: All HTTP requests must include a user-issued PAT in the `Authorization` header:
   ```http
   Authorization: Bearer ab_live_<64-character-hex>
   Content-Type: application/json
   ```
+- **Multi-Agent Isolation**: Users may maintain multiple active PATs dedicated to different LLM agents (e.g., Claude, ChatGPT, Cursor, OpenClaw), each with its own scope, optional `stockId` workspace boundary, and expiration timestamp (`expiresAt`).
+- **Expiration & Rotation**:
+  - If a token has passed its `expiresAt` timestamp, has been rotated, or has been revoked, the API returns HTTP `401 Unauthorized`.
+  - When receiving `401`, instruct the user to renew the PAT's expiration or rotate/issue a new token under **Settings → PAT 個人存取權杖 (AI Agents)**.
 - **Base URLs**:
   - Production: `https://afterbuy.david888.com/api/v1`
   - Local Dev: `http://localhost:5173/api/v1`
@@ -38,9 +42,9 @@ Synchronizing with these canonical URLs guarantees alignment with the latest fil
 - **Language & Localization**:
   - The API and database seamlessly store items in Traditional Chinese, English, or any multilingual strings.
   - The Assistant should communicate with the user in their preferred language (defaults to Traditional Chinese `zh-TW` for Taiwanese households).
-- **API Key Scopes**:
-  - `read_write`: Full read and write permissions.
-  - `read_only`: Read-only queries (`GET`). Any mutation requests (`POST`, `PATCH`, `DELETE`) will be rejected with `403 Forbidden`.
+- **PAT Scopes**:
+  - `read,write` (or `read_write`): Full read and write permissions.
+  - `read` (or `read_only`): Read-only queries (`GET`). Any mutation requests (`POST`, `PATCH`, `DELETE`) will be rejected with `403 Forbidden`.
 - **Shared Stock Space RBAC**:
   - `owner` / `admin`: Full administrative control over stock spaces and items.
   - `member`: Can create and edit items, but **cannot delete items created by other members**.

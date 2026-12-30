@@ -11,6 +11,11 @@
 
 Always synchronize with these endpoints at conversation startup to align with the latest tracking modes, granular status filters (`out_of_stock`, `in_stock`, `needs_restock`, `due_today`, `quantity_depleted`), and backup spare deduction rules.
 
+## Authentication (Multi-Agent PAT Tokens)
+- Authenticate all `/api/v1/*` requests using a Personal Access Token: `Authorization: Bearer ab_live_<64-char-hex>`.
+- Users can issue separate PATs per LLM Agent (e.g. Claude, ChatGPT, Cursor, OpenClaw) with independent scopes (`read,write` or `read`), optional stock space isolation (`stockId`), expiration periods (`expiresAt`), renewal, and instant secret rotation.
+- Expired, rotated, or revoked PATs return HTTP `401`.
+
 ## Core Capabilities
 - [Item Lifecycle Tracking](https://afterbuy.david888.com/): Interval replacement days countdown, PAO opening months, food/medicine expiry, and appliance warranties.
 - [One-Tap Replacement & Inventory Deduction](https://afterbuy.david888.com/): One-tap "Replaced Today" action resets countdown timer, decrements backup stock, and records historical log.

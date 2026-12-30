@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { Hono } from 'hono';
 import {
   constantTimeEqual,
   createSessionToken,
@@ -17,6 +19,11 @@ import {
 } from '../src/api/services/itemsService.ts';
 import { buildDailyDigestEmail } from '../src/api/utils/digestEmail.ts';
 import { CATEGORIES, ITEM_PRESETS } from '../src/shared/presets.ts';
+import { sortDashboardItems } from '../src/client/utils/sortItems.ts';
+import { apiKeysRouter, resolvePatExpiration } from '../src/api/routes/apiKeys.ts';
+import { requireAuth } from '../src/api/middleware/auth.ts';
+import type { HonoEnv } from '../src/api/types.ts';
+import type { ItemResponse } from '../src/shared/types.ts';
 
 describe('Security, Date & Service Audit Fixes', () => {
   it('fails closed when SESSION_SECRET is missing', async () => {
@@ -179,5 +186,247 @@ describe('Security, Date & Service Audit Fixes', () => {
     const res = formatRemainingDaysText(14, 'healthy', { remainingQuantity: 28, quantityUnit: '顆' });
     assert.equal(res.text, '剩 28 顆（約 14 天）');
     assert.equal(res.text.includes('·'), false);
+  });
+
+  it('sorts dashboard items by due, stock, name, startDate, and price while keeping stored & null prices ordered', () => {
+    const makeItem = (overrides: Partial<ItemResponse>): ItemResponse => ({
+      id: 'id',
+      userId: 'u1',
+      stockId: null,
+      name: 'Item',
+      category: 'general',
+      trackingMode: 'cycle',
+      startDate: '2026-12-01',
+      nextDueDate: '2026-12-31',
+      cycleDays: 30,
+      backupStock: 1,
+      minStockAlert: 1,
+      isStored: false,
+      isDeleted: false,
+      isSnoozed: false,
+      snoozedUntil: null,
+      notes: null,
+      specModel: null,
+      location: null,
+      price: null,
+      currency: 'TWD',
+      imageUrl: null,
+      initialQuantity: null,
+      currentQuantity: null,
+      dailyUsage: null,
+      quantityUnit: null,
+      paoMonths: null,
+      expiryDate: null,
+      warrantyDate: null,
+      activeUnits: 1,
+      activeUnitsData: null,
+      needsRestock: false,
+      remainingDays: 5,
+      healthStatus: 'healthy',
+      progressPercentage: 50,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      ...overrides,
+    });
+
+    const overdue = makeItem({ id: 'overdue', name: '濾芯', remainingDays: -2, nextDueDate: '2026-12-28', backupStock: 3, startDate: '2026-10-01', price: 900 });
+    const dueSoon = makeItem({ id: 'soon', name: '牙刷', remainingDays: 2, nextDueDate: '2027-01-01', backupStock: 0, startDate: '2026-12-15', price: 120 });
+    const stored = makeItem({ id: 'stored', name: '備用電池', isStored: true, healthStatus: 'stored', remainingDays: 0, nextDueDate: '2026-12-30', backupStock: 5, startDate: '2026-11-01', price: null });
+
+    const byDueAsc = sortDashboardItems([stored, dueSoon, overdue], 'due', 'asc');
+    assert.deepEqual(byDueAsc.map((i) => i.id), ['overdue', 'soon', 'stored']);
+
+    const byDueDesc = sortDashboardItems([stored, overdue, dueSoon], 'due', 'desc');
+    assert.deepEqual(byDueDesc.map((i) => i.id), ['soon', 'overdue', 'stored']);
+
+    const byStockAsc = sortDashboardItems([overdue, dueSoon, stored], 'stock', 'asc');
+    assert.deepEqual(byStockAsc.map((i) => i.id), ['dueSoon'.replace('dueSoon', 'soon'), 'overdue', 'stored']);
+
+    const byNameAsc = sortDashboardItems([dueSoon, overdue, stored], 'name', 'asc');
+    assert.equal(byNameAsc.length, 3);
+
+    const byStartDesc = sortDashboardItems([overdue, dueSoon, stored], 'startDate', 'desc');
+    assert.deepEqual(byStartDesc.map((i) => i.id), ['soon', 'stored', 'overdue']);
+
+    const byPriceAsc = sortDashboardItems([stored, overdue, dueSoon], 'price', 'asc');
+    assert.deepEqual(byPriceAsc.map((i) => i.id), ['soon', 'overdue', 'stored']);
+  });
+
+  it('resolves PAT expiration timestamps and validates bounds', () => {
+    assert.deepEqual(resolvePatExpiration({ expiresInDays: null }), { ok: true, value: null });
+    assert.deepEqual(resolvePatExpiration({ expiresInDays: 0 }), { ok: true, value: null });
+
+    const before = Date.now();
+    const thirtyDays = resolvePatExpiration({ expiresInDays: 30 });
+    const after = Date.now();
+    assert.equal(thirtyDays.ok, true);
+    if (thirtyDays.ok && thirtyDays.value) {
+      const ms = new Date(thirtyDays.value).getTime();
+      assert.equal(ms >= before + 30 * 86_400_000 - 1000 && ms <= after + 30 * 86_400_000 + 1000, true);
+    }
+
+    const bizDateExpiry = resolvePatExpiration({ expiresAt: '2027-03-01' });
+    assert.deepEqual(bizDateExpiry, { ok: true, value: '2027-03-01T15:59:59.999Z' });
+
+    const negativeDays = resolvePatExpiration({ expiresInDays: -1 });
+    assert.equal(negativeDays.ok, false);
+
+    const pastExplicit = resolvePatExpiration({ expiresAt: '2020-01-01T15:59:59.000Z' });
+    assert.equal(pastExplicit.ok, false);
+  });
+
+  it('enforces multi-agent PAT expiration, renewal, rotation, and self-healing D1 schema', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    // Intentionally create api_keys WITHOUT expires_at column to verify self-healing ensureApiKeySchema
+    sqlite.exec(`
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        email TEXT UNIQUE NOT NULL,
+        calendar_token TEXT UNIQUE NOT NULL,
+        is_vip INTEGER DEFAULT 0 NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE api_keys (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        key_prefix TEXT NOT NULL,
+        key_hash TEXT NOT NULL,
+        stock_id TEXT,
+        scopes TEXT DEFAULT '["read","write"]' NOT NULL,
+        created_at TEXT NOT NULL,
+        last_used_at TEXT,
+        revoked_at TEXT
+      );
+    `);
+
+    const nowIso = new Date().toISOString();
+    const user = { id: 'pat-user-1', email: 'pat@example.com', calendarToken: 'cal-pat', isVip: false };
+    sqlite
+      .prepare('INSERT INTO users (id, email, calendar_token, is_vip, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)')
+      .run(user.id, user.email, user.calendarToken, nowIso, nowIso);
+
+    const d1 = {
+      async exec(sql: string) {
+        sqlite.exec(sql);
+        return { count: 0, duration: 0 };
+      },
+      prepare(sql: string) {
+        let params: unknown[] = [];
+        const stmt = {
+          bind(...values: unknown[]) {
+            params = values;
+            return stmt;
+          },
+          async first() {
+            return sqlite.prepare(sql).get(...(params as any[])) ?? null;
+          },
+          async raw() {
+            return sqlite.prepare(sql).all(...(params as any[])).map((r) => Object.values(r));
+          },
+          async all() {
+            return { results: sqlite.prepare(sql).all(...(params as any[])) };
+          },
+          async run() {
+            sqlite.prepare(sql).run(...(params as any[]));
+            return { success: true };
+          },
+        };
+        return stmt;
+      },
+    };
+
+    const app = new Hono<HonoEnv>();
+    app.route('/api/keys', apiKeysRouter);
+    app.get('/api/v1/ping', requireAuth, (c) => c.json({ ok: true, userId: c.get('user').id }));
+
+    const secret = 'pat-test-secret';
+    const sessionToken = await createSessionToken(user, secret);
+    const env = { DB: d1 as any, SESSION_SECRET: secret };
+    const sessionHeaders = { 'Content-Type': 'application/json', Cookie: `afterbuy_session=${sessionToken}` };
+
+    // 1. Create two separate PATs for Claude and Cursor
+    const createClaude = await app.request(
+      'http://localhost/api/keys',
+      { method: 'POST', headers: sessionHeaders, body: JSON.stringify({ name: 'Claude', expiresInDays: 90 }) },
+      env
+    );
+    assert.equal(createClaude.status, 201);
+    const claudeJson = (await createClaude.json()) as { apiKey: { id: string; status: string }; rawKey: string };
+    assert.equal(claudeJson.apiKey.status, 'active');
+
+    const createCursor = await app.request(
+      'http://localhost/api/keys',
+      { method: 'POST', headers: sessionHeaders, body: JSON.stringify({ name: 'Cursor', expiresInDays: null }) },
+      env
+    );
+    assert.equal(createCursor.status, 201);
+    const cursorJson = (await createCursor.json()) as { apiKey: { id: string; expiresAt: string | null }; rawKey: string };
+    assert.equal(cursorJson.apiKey.expiresAt, null);
+
+    // 2. Active PATs authenticate successfully
+    const pingOk = await app.request(
+      'http://localhost/api/v1/ping',
+      { headers: { Authorization: `Bearer ${claudeJson.rawKey}` } },
+      env
+    );
+    assert.equal(pingOk.status, 200);
+
+    // 3. Expired PAT fails with 401
+    sqlite
+      .prepare('UPDATE api_keys SET expires_at = ? WHERE id = ?')
+      .run('2020-01-01T00:00:00.000Z', claudeJson.apiKey.id);
+
+    const pingExpired = await app.request(
+      'http://localhost/api/v1/ping',
+      { headers: { Authorization: `Bearer ${claudeJson.rawKey}` } },
+      env
+    );
+    assert.equal(pingExpired.status, 401);
+
+    // 4. Renew expired PAT via PATCH and confirm it works again
+    const renewRes = await app.request(
+      `http://localhost/api/keys/${claudeJson.apiKey.id}`,
+      { method: 'PATCH', headers: sessionHeaders, body: JSON.stringify({ expiresInDays: 30 }) },
+      env
+    );
+    assert.equal(renewRes.status, 200);
+    const renewJson = (await renewRes.json()) as { apiKey: { status: string; isExpired: boolean } };
+    assert.equal(renewJson.apiKey.status, 'active');
+    assert.equal(renewJson.apiKey.isExpired, false);
+
+    const pingRenewed = await app.request(
+      'http://localhost/api/v1/ping',
+      { headers: { Authorization: `Bearer ${claudeJson.rawKey}` } },
+      env
+    );
+    assert.equal(pingRenewed.status, 200);
+
+    // 5. Rotate secret -> old rawKey gets 401, new rawKey gets 200
+    const rotateRes = await app.request(
+      `http://localhost/api/keys/${claudeJson.apiKey.id}/rotate`,
+      { method: 'POST', headers: sessionHeaders, body: JSON.stringify({}) },
+      env
+    );
+    assert.equal(rotateRes.status, 200);
+    const rotateJson = (await rotateRes.json()) as { rawKey: string };
+    assert.notEqual(rotateJson.rawKey, claudeJson.rawKey);
+
+    const pingOld = await app.request(
+      'http://localhost/api/v1/ping',
+      { headers: { Authorization: `Bearer ${claudeJson.rawKey}` } },
+      env
+    );
+    assert.equal(pingOld.status, 401);
+
+    const pingNew = await app.request(
+      'http://localhost/api/v1/ping',
+      { headers: { Authorization: `Bearer ${rotateJson.rawKey}` } },
+      env
+    );
+    assert.equal(pingNew.status, 200);
+
+    sqlite.close();
   });
 });

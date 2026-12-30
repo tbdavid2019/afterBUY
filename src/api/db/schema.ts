@@ -143,6 +143,7 @@ export const apiKeys = sqliteTable('api_keys', {
   stockId: text('stock_id').references(() => stocks.id),
   scopes: text('scopes').notNull().default('read,write'),
   createdAt: text('created_at').notNull(),
+  expiresAt: text('expires_at'),
   lastUsedAt: text('last_used_at'),
   revokedAt: text('revoked_at'),
 }, (table) => [

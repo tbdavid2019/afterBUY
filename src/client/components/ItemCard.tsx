@@ -398,7 +398,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
               type="button"
               disabled={busy}
               onClick={(e) => { e.stopPropagation(); if (onStartUsing) void runAction(() => onStartUsing(item.id), '已開始使用'); }}
-              className="app-primary px-2.5 py-1.5 text-xs font-bold rounded-lg shadow-2xs tactile-press flex items-center gap-1 whitespace-nowrap shrink-0"
+              className="border border-[#17324D]/25 bg-[#17324D]/5 hover:bg-[#17324D]/10 text-[#17324D] dark:border-[#FFD166]/30 dark:bg-[#FFD166]/10 dark:text-[#FFD166] px-2.5 py-1.5 text-xs font-semibold rounded-lg tactile-press flex items-center gap-1 whitespace-nowrap shrink-0"
             >
               <Play className="w-3.5 h-3.5 fill-current shrink-0" />
               <span>啟用</span>
@@ -419,7 +419,13 @@ export const ItemCard: React.FC<ItemCardProps> = ({
                 e.stopPropagation();
                 void runAction(() => onReplace(item.id), '已開啟新備品');
               }}
-              className="app-primary px-2.5 py-1.5 text-xs font-bold rounded-lg shadow-2xs tactile-press flex items-center gap-1 whitespace-nowrap shrink-0"
+              className={`${
+                item.healthStatus === 'overdue'
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-2xs'
+                  : item.healthStatus === 'due_soon'
+                    ? 'app-primary shadow-2xs'
+                    : 'border border-[var(--app-border)] bg-[var(--app-surface)] hover:bg-[var(--app-surface-subtle)] text-[var(--app-text)]'
+              } px-2.5 py-1.5 text-xs font-bold rounded-lg tactile-press flex items-center gap-1 whitespace-nowrap shrink-0`}
               title={hasMultiUnits ? `目前 ${item.activeUnits} 處在用。可針對上方各處個別換新，或在此換新最急處` : '開新備品：已用完，重設滿容量並扣減備品庫存'}
             >
               <RotateCcw className="w-3.5 h-3.5 shrink-0" />
@@ -430,7 +436,13 @@ export const ItemCard: React.FC<ItemCardProps> = ({
               type="button"
               disabled={busy}
               onClick={(e) => { e.stopPropagation(); void runAction(() => onReplace(item.id), '已更新更換！'); }}
-              className="app-primary px-2.5 py-1.5 text-xs font-bold rounded-lg shadow-2xs tactile-press flex items-center gap-1 whitespace-nowrap shrink-0"
+              className={`${
+                item.healthStatus === 'overdue'
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-2xs'
+                  : item.healthStatus === 'due_soon'
+                    ? 'app-primary shadow-2xs'
+                    : 'border border-[var(--app-border)] bg-[var(--app-surface)] hover:bg-[var(--app-surface-subtle)] text-[var(--app-text)]'
+              } px-2.5 py-1.5 text-xs font-bold rounded-lg tactile-press flex items-center gap-1 whitespace-nowrap shrink-0`}
               title={hasMultiUnits ? `目前 ${item.activeUnits} 處在用。可針對上方各處個別換新，或在此換新最急處` : '記錄更換'}
             >
               <RotateCcw className="w-3.5 h-3.5 shrink-0" />
@@ -486,6 +498,16 @@ export const ItemCard: React.FC<ItemCardProps> = ({
         : hasMultiUnits
           ? '換新最急處'
           : '今天已換';
+
+  const primaryActionClass = dateOnly
+    ? 'border border-[var(--app-border)] bg-[var(--app-surface)] hover:bg-[var(--app-surface-subtle)] text-[var(--app-text)]'
+    : isStored
+      ? 'border border-[#17324D]/25 bg-[#17324D]/5 hover:bg-[#17324D]/10 text-[#17324D] dark:border-[#FFD166]/30 dark:bg-[#FFD166]/10 dark:text-[#FFD166]'
+      : item.healthStatus === 'overdue'
+        ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-2xs'
+        : item.healthStatus === 'due_soon'
+          ? 'app-primary shadow-2xs'
+          : 'border border-[var(--app-border)] bg-[var(--app-surface)] hover:bg-[var(--app-surface-subtle)] text-[var(--app-text)]';
 
   const handlePrimaryAction = (event: React.MouseEvent) => {
     event.stopPropagation();
@@ -723,11 +745,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
             type="button"
             disabled={busy}
             onClick={handlePrimaryAction}
-            className={`${
-              dateOnly
-                ? 'app-control border border-[var(--app-border)] text-[var(--app-text)]'
-                : 'app-primary shadow-2xs'
-            } min-h-8 px-3 py-1.5 text-xs font-bold rounded-lg disabled:opacity-60 active:scale-[0.98] transition-all tactile-press whitespace-nowrap`}
+            className={`${primaryActionClass} min-h-8 px-3 py-1.5 text-xs font-bold rounded-lg disabled:opacity-60 active:scale-[0.98] transition-all tactile-press whitespace-nowrap`}
           >
             {primaryActionLabel}
           </button>
@@ -838,11 +856,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
             type="button"
             disabled={busy}
             onClick={handlePrimaryAction}
-            className={`${
-              dateOnly
-                ? 'app-control border border-[var(--app-border)] text-[var(--app-text)]'
-                : 'app-primary shadow-2xs'
-            } min-h-9 px-3.5 py-1.5 text-sm font-bold rounded-lg disabled:opacity-60 active:scale-[0.98] transition-all tactile-press whitespace-nowrap`}
+            className={`${primaryActionClass} min-h-9 px-3.5 py-1.5 text-sm font-bold rounded-lg disabled:opacity-60 active:scale-[0.98] transition-all tactile-press whitespace-nowrap`}
           >
             {primaryActionLabel}
           </button>

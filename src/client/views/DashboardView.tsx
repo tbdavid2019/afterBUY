@@ -1,10 +1,11 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { Search, Plus, AlertTriangle, CheckCircle2, ShoppingBag, Sparkles, SlidersHorizontal, Camera, CheckSquare, RotateCcw, Trash2, MapPin, Fingerprint, Moon, Package, LayoutGrid, List, Minimize2, Maximize2 } from 'lucide-react';
+import { Search, Plus, AlertTriangle, CheckCircle2, ShoppingBag, Sparkles, SlidersHorizontal, Camera, CheckSquare, RotateCcw, Trash2, MapPin, Fingerprint, Moon, Package, LayoutGrid, List, Minimize2, Maximize2, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { ItemResponse, ItemCategory, UserSession } from '../../shared/types.ts';
 import { ItemCard } from '../components/ItemCard.tsx';
 import { CATEGORIES } from '../utils/category.ts';
 import { useTranslation } from '../i18n/index.tsx';
 import { DEMO_ITEM_IDS } from '../utils/guestStorage.ts';
+import { sortDashboardItems, SortKey, SortDirection } from '../utils/sortItems.ts';
 
 interface DashboardViewProps {
   items: ItemResponse[];
@@ -53,17 +54,44 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchActionLoading, setBatchActionLoading] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
+  const [showSortMenu, setShowSortMenu] = useState(false);
+  const [sortKey, setSortKey] = useState<SortKey>(() => {
+    try {
+      const saved = localStorage.getItem('afterbuy_sort_key') as SortKey;
+      return ['due', 'stock', 'name', 'startDate', 'price'].includes(saved) ? saved : 'due';
+    } catch {
+      return 'due';
+    }
+  });
+  const [sortDir, setSortDir] = useState<SortDirection>(() => {
+    try {
+      return localStorage.getItem('afterbuy_sort_dir') === 'desc' ? 'desc' : 'asc';
+    } catch {
+      return 'asc';
+    }
+  });
+
+  const updateSort = (nextKey: SortKey, nextDir?: SortDirection) => {
+    const resolvedDir = nextDir ?? (sortKey === nextKey ? (sortDir === 'asc' ? 'desc' : 'asc') : nextKey === 'price' ? 'desc' : 'asc');
+    setSortKey(nextKey);
+    setSortDir(resolvedDir);
+    try {
+      localStorage.setItem('afterbuy_sort_key', nextKey);
+      localStorage.setItem('afterbuy_sort_dir', resolvedDir);
+    } catch {}
+  };
 
   useEffect(() => {
-    if (!showFilters) return;
+    if (!showFilters && !showSortMenu) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowFilters(false);
+        setShowSortMenu(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showFilters]);
+  }, [showFilters, showSortMenu]);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
     try {
       return (localStorage.getItem('afterbuy_view_mode') as 'grid' | 'list') || 'list';
@@ -117,10 +145,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     if (selectedLocation !== 'all' && item.location !== selectedLocation) return false;
     return true;
   }), [items, searchQuery, statusFilter, selectedCategory, selectedLocation]);
+  const sortedItems = useMemo(() => sortDashboardItems(filteredItems, sortKey, sortDir), [filteredItems, sortKey, sortDir]);
+  const sortOptions: Array<{ key: SortKey; label: string }> = locale === 'zh-TW'
+    ? [
+        { key: 'due', label: '到期急迫度' },
+        { key: 'stock', label: '備品庫存' },
+        { key: 'name', label: '品項名稱' },
+        { key: 'startDate', label: '啟用日期' },
+        { key: 'price', label: '價格' },
+      ]
+    : [
+        { key: 'due', label: 'Due Date' },
+        { key: 'stock', label: 'Stock' },
+        { key: 'name', label: 'Name' },
+        { key: 'startDate', label: 'Start Date' },
+        { key: 'price', label: 'Price' },
+      ];
+  const currentSortLabel = sortOptions.find((o) => o.key === sortKey)?.label || sortOptions[0].label;
   const hasFilters = Boolean(searchQuery.trim()) || statusFilter !== 'all' || selectedCategory !== 'all' || selectedLocation !== 'all';
   const clearFilters = () => { setSearchQuery(''); setStatusFilter('all'); setSelectedCategory('all'); setSelectedLocation('all'); };
   const toggleSelected = (id: string) => setSelectedIds((current) => { const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next; });
-  const selectAll = () => setSelectedIds(selectedIds.size === filteredItems.length ? new Set() : new Set(filteredItems.map((item) => item.id)));
+  const selectAll = () => setSelectedIds(selectedIds.size === sortedItems.length ? new Set() : new Set(sortedItems.map((item) => item.id)));
 
   const runBatch = async (action: () => Promise<any> | any, onSuccess?: () => void) => {
     setBatchActionLoading(true);
@@ -210,7 +255,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </section>
 
         {/* Secondary Toolbar Controls */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 shrink-0 self-start md:self-auto">
+        <div className="flex flex-wrap items-center gap-2 py-0.5 shrink-0 self-start md:self-auto">
           {!user && items.some((i) => DEMO_ITEM_IDS.has(i.id)) && onClearDemoItems && (
             <button
               type="button"
@@ -238,6 +283,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {locale === 'zh-TW' ? '重設' : 'Reset'}
             </button>
           )}
+
+          {/* Sort Dropdown */}
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowSortMenu((open) => !open)}
+              aria-expanded={showSortMenu}
+              aria-label={locale === 'zh-TW' ? '排序方式' : 'Sort items'}
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium rounded-xl border transition-colors tactile-press ${
+                sortKey !== 'due' || sortDir !== 'asc'
+                  ? 'bg-[var(--app-surface-subtle)] border-[var(--app-border)] text-[var(--app-text)] font-semibold'
+                  : 'bg-[var(--app-surface)] border-[var(--app-border)] text-[var(--app-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]/60'
+              }`}
+            >
+              <ArrowUpDown className="h-3.5 w-3.5 shrink-0" />
+              <span>{currentSortLabel}</span>
+              {sortDir === 'asc' ? <ArrowUp className="h-3 w-3 shrink-0" /> : <ArrowDown className="h-3 w-3 shrink-0" />}
+            </button>
+            {showSortMenu && (
+              <>
+                <button aria-label="關閉排序選單" className="fixed inset-0 z-20 cursor-default" onClick={() => setShowSortMenu(false)} />
+                <div
+                  className="absolute right-0 top-10 z-30 w-44 overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] py-1.5 shadow-lg popover-animate text-xs sm:text-sm"
+                  style={{ '--transform-origin': 'top right' } as React.CSSProperties}
+                >
+                  {sortOptions.map((opt) => {
+                    const active = sortKey === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => {
+                          updateSort(opt.key);
+                          setShowSortMenu(false);
+                        }}
+                        className={`flex w-full items-center justify-between px-3.5 py-2 text-left transition-colors ${
+                          active
+                            ? 'bg-[var(--app-accent-soft)] text-[var(--app-accent-strong)] font-semibold'
+                            : 'text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {active && (sortDir === 'asc' ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
 
           <div className="inline-flex items-center rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] shadow-2xs divide-x divide-[var(--app-border-subtle)] overflow-hidden shrink-0">
             <button
@@ -417,7 +512,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         ) : viewMode === 'grid' ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-            {filteredItems.map((item) => (
+            {sortedItems.map((item) => (
               <ItemCard
                 key={item.id}
                 item={item}
@@ -441,14 +536,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         ) : (
           <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-visible">
             <div className="hidden md:grid md:grid-cols-[minmax(0,2.2fr)_140px_190px_124px_156px] items-center gap-3 px-4 py-2.5 bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] rounded-t-xl text-xs font-semibold text-[var(--app-muted)]">
-              <div>{locale === 'zh-TW' ? '品項與規格' : 'Item'}</div>
-              <div>{locale === 'zh-TW' ? '狀態' : 'Status'}</div>
-              <div>{locale === 'zh-TW' ? '週期與進度' : 'Schedule'}</div>
-              <div className="text-center">{locale === 'zh-TW' ? '備品' : 'Stock'}</div>
+              <button
+                type="button"
+                onClick={() => updateSort('name')}
+                className={`inline-flex items-center gap-1 text-left hover:text-[var(--app-text)] transition-colors ${sortKey === 'name' ? 'text-[var(--app-text)]' : ''}`}
+              >
+                <span>{locale === 'zh-TW' ? '品項與規格' : 'Item'}</span>
+                {sortKey === 'name' && (sortDir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
+              </button>
+              <button
+                type="button"
+                onClick={() => updateSort('due')}
+                className={`inline-flex items-center gap-1 text-left hover:text-[var(--app-text)] transition-colors ${sortKey === 'due' ? 'text-[var(--app-text)]' : ''}`}
+              >
+                <span>{locale === 'zh-TW' ? '狀態' : 'Status'}</span>
+                {sortKey === 'due' && (sortDir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
+              </button>
+              <button
+                type="button"
+                onClick={() => updateSort('due')}
+                className={`inline-flex items-center gap-1 text-left hover:text-[var(--app-text)] transition-colors ${sortKey === 'due' ? 'text-[var(--app-text)]' : ''}`}
+              >
+                <span>{locale === 'zh-TW' ? '週期與進度' : 'Schedule'}</span>
+                {sortKey === 'due' && (sortDir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
+              </button>
+              <button
+                type="button"
+                onClick={() => updateSort('stock')}
+                className={`inline-flex items-center justify-center gap-1 hover:text-[var(--app-text)] transition-colors ${sortKey === 'stock' ? 'text-[var(--app-text)]' : ''}`}
+              >
+                <span>{locale === 'zh-TW' ? '備品' : 'Stock'}</span>
+                {sortKey === 'stock' && (sortDir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
+              </button>
               <div className="text-right">{locale === 'zh-TW' ? '操作' : 'Action'}</div>
             </div>
             <div className="divide-y divide-[var(--app-border)]">
-              {filteredItems.map((item) => (
+              {sortedItems.map((item) => (
                 <ItemCard
                   key={item.id}
                   item={item}
@@ -479,7 +602,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex min-w-0 items-center gap-2">
               <span className="ui-button truncate font-bold">{t('selectedItems', { n: selectedIds.size })}</span>
               <button type="button" onClick={selectAll} className="ui-button shrink-0 text-[var(--app-accent-strong)] font-bold">
-                {selectedIds.size === filteredItems.length ? '取消全選' : '全選'}
+                {selectedIds.size === sortedItems.length ? '取消全選' : '全選'}
               </button>
             </div>
             <div className="flex shrink-0 gap-1.5">

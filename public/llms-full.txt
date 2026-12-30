@@ -15,6 +15,8 @@ All LLM agents interacting with After Buy must maintain pre-flight alignment usi
 
 **Pre-flight Alignment Rule**: Because After Buy introduces continuous improvements to query parameters, preset catalogs, and inventory lifecycle rules, LLMs MUST fetch `/skill.md` or `/api/v1/openapi.json` upon session initialization.
 
+- **Multi-Agent PAT Authentication**: Requests to `/api/v1/*` require `Authorization: Bearer ab_live_<64-character-hex>`. Multiple tokens are supported per user with individual scopes (`read,write` / `read`), optional stock space binding (`stockId`), expiration (`expiresAt`), renewal, and instant secret rotation. Expired/revoked tokens return `401`.
+
 ---
 
 ## 2. Item Lifecycle & Dual-Inventory Engine
