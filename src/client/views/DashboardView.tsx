@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Search, Plus, AlertTriangle, CheckCircle2, ShoppingBag, Sparkles, SlidersHorizontal, Camera, CheckSquare, RotateCcw, Trash2, MapPin, Fingerprint, Moon, Package, LayoutGrid, List, Minimize2, Maximize2 } from 'lucide-react';
 import { ItemResponse, ItemCategory, UserSession } from '../../shared/types.ts';
 import { ItemCard } from '../components/ItemCard.tsx';
@@ -30,12 +30,13 @@ interface DashboardViewProps {
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
   onOpenBatchPhoto?: () => void;
+  showStockName?: boolean;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   items, onReplace, onAdjustStock, onEdit, onDelete, onViewHistory, onOpenNewItem, onStartUsing, onSnooze, onConsume,
   onBatchReplace, onBatchStock, onBatchDelete, onRefreshItems, user, onAddGuestItems, onOpenAuth, onClearDemoItems, onRestoreDemoItems,
-  onOpenPresetCatalog, searchQuery: externalSearchQuery, onSearchChange: externalOnSearchChange,
+  onOpenPresetCatalog, searchQuery: externalSearchQuery, onSearchChange: externalOnSearchChange, showStockName = false,
 }) => {
   const { t, locale } = useTranslation();
   const [internalSearchQuery, setInternalSearchQuery] = useState('');
@@ -52,6 +53,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchActionLoading, setBatchActionLoading] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
+
+  useEffect(() => {
+    if (!showFilters) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowFilters(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showFilters]);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
     try {
       return (localStorage.getItem('afterbuy_view_mode') as 'grid' | 'list') || 'list';
@@ -138,13 +150,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-3.5 pb-36 sm:pb-40">
-      {!user && (
-        <div className="flex flex-wrap gap-2">
-          {items.some((i) => DEMO_ITEM_IDS.has(i.id)) && onClearDemoItems && <button type="button" onClick={onClearDemoItems} className="app-control ui-button min-h-11 rounded-xl px-3">{t('guestModeClearDemoBtn')}</button>}
-          {!items.some((i) => DEMO_ITEM_IDS.has(i.id)) && onRestoreDemoItems && <button type="button" onClick={onRestoreDemoItems} className="app-control ui-button min-h-11 rounded-xl px-3">{t('guestModeRestoreDemoBtn')}</button>}
-        </div>
-      )}
-
       {/* Mobile Search Bar (Only shown on mobile, since desktop header has search) */}
       <div className="md:hidden relative w-full">
         <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--app-muted)]" />
@@ -169,20 +174,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Status Filter Chips Row & Toolbar Controls */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 sm:gap-3">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 sm:gap-3 pb-3.5 border-b border-[var(--app-border)]">
         {/* Status Chips */}
-        <section aria-label={locale === 'zh-TW' ? '狀態篩選' : 'Status filters'} className="flex gap-2 sm:gap-2.5 overflow-x-auto no-scrollbar py-0.5 shrink-0">
+        <section aria-label={locale === 'zh-TW' ? '狀態篩選' : 'Status filters'} className="flex gap-2 overflow-x-auto no-scrollbar py-0.5 shrink-0">
           <button
             type="button"
             onClick={() => setStatusFilter('all')}
-            className={`px-3.5 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-bold rounded-xl border transition-all shrink-0 tactile-press ${
+            className={`px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl border transition-all shrink-0 tactile-press ${
               statusFilter === 'all'
                 ? 'bg-[#17324D] text-[#FFF9E8] border-[#17324D] dark:bg-[#FFB010] dark:text-[#2B251A] dark:border-[#FFB010] shadow-xs'
                 : 'bg-[var(--app-surface)] text-[var(--app-text)] border-[var(--app-border)] hover:bg-[var(--app-surface-subtle)]'
             }`}
           >
             {locale === 'zh-TW' ? '全部' : 'All'}
-            <span className="tabular-nums ml-1.5 opacity-80 font-black">{items.length}</span>
+            <span className="tabular-nums ml-1.5 opacity-85 font-bold">{items.length}</span>
           </button>
 
           {statusChips.map(({ id, label, count, dotClass }) => (
@@ -191,7 +196,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               type="button"
               onClick={() => setStatusFilter(statusFilter === id ? 'all' : id)}
               aria-pressed={statusFilter === id}
-              className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold rounded-xl border transition-all shrink-0 tactile-press ${
+              className={`flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border transition-all shrink-0 tactile-press ${
                 statusFilter === id
                   ? 'bg-[#17324D] text-[#FFF9E8] border-[#17324D] dark:bg-[#FFB010] dark:text-[#2B251A] dark:border-[#FFB010] shadow-xs'
                   : 'bg-[var(--app-surface)] text-[var(--app-text)] border-[var(--app-border)] hover:bg-[var(--app-surface-subtle)]'
@@ -199,13 +204,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             >
               <span className={`w-2 h-2 rounded-full ${dotClass}`} />
               <span>{label}</span>
-              <span className="tabular-nums font-black ml-0.5">{count}</span>
+              <span className="tabular-nums font-bold ml-0.5">{count}</span>
             </button>
           ))}
         </section>
 
         {/* Secondary Toolbar Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-0.5 shrink-0 self-start md:self-auto">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 shrink-0 self-start md:self-auto">
+          {!user && items.some((i) => DEMO_ITEM_IDS.has(i.id)) && onClearDemoItems && (
+            <button
+              type="button"
+              onClick={onClearDemoItems}
+              className="text-xs font-medium text-[var(--app-muted)] hover:text-[var(--app-text)] px-2 py-1.5 rounded-lg hover:bg-[var(--app-surface-subtle)] shrink-0 tactile-press"
+            >
+              {t('guestModeClearDemoBtn')}
+            </button>
+          )}
+          {!user && !items.some((i) => DEMO_ITEM_IDS.has(i.id)) && onRestoreDemoItems && (
+            <button
+              type="button"
+              onClick={onRestoreDemoItems}
+              className="text-xs font-medium text-[var(--app-accent-strong)] hover:underline px-2 py-1.5 shrink-0 tactile-press"
+            >
+              {t('guestModeRestoreDemoBtn')}
+            </button>
+          )}
           {hasFilters && (
             <button
               type="button"
@@ -216,71 +239,73 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setShowFilters((open) => !open)}
-            aria-label={locale === 'zh-TW' ? '分類與位置篩選' : 'Filter by category and location'}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium rounded-xl border transition-colors tactile-press shrink-0 ${
-              showFilters || selectedCategory !== 'all' || selectedLocation !== 'all'
-                ? 'bg-[var(--app-surface-subtle)] border-[var(--app-border)] text-[var(--app-text)] font-semibold'
-                : 'bg-[var(--app-surface)] border-[var(--app-border)] text-[var(--app-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]'
-            }`}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{locale === 'zh-TW' ? '篩選' : 'Filter'}</span>
-            {(selectedCategory !== 'all' || selectedLocation !== 'all') && (
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--app-accent)]" />
+          <div className="inline-flex items-center rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] shadow-2xs divide-x divide-[var(--app-border-subtle)] overflow-hidden shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowFilters((open) => !open)}
+              aria-label={locale === 'zh-TW' ? '分類與位置篩選' : 'Filter by category and location'}
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium transition-colors tactile-press shrink-0 ${
+                showFilters || selectedCategory !== 'all' || selectedLocation !== 'all'
+                  ? 'bg-[var(--app-surface-subtle)] text-[var(--app-text)] font-semibold'
+                  : 'text-[var(--app-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]/60'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{locale === 'zh-TW' ? '篩選' : 'Filter'}</span>
+              {(selectedCategory !== 'all' || selectedLocation !== 'all') && (
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--app-accent)]" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleViewMode}
+              aria-label={viewMode === 'grid' ? (locale === 'zh-TW' ? '切換為清單模式' : 'Switch to list view') : (locale === 'zh-TW' ? '切換為雙欄網格' : 'Switch to grid view')}
+              title={viewMode === 'grid' ? (locale === 'zh-TW' ? '切換為清單模式' : 'Switch to list view') : (locale === 'zh-TW' ? '切換為雙欄網格' : 'Switch to grid view')}
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium transition-colors tactile-press shrink-0 ${
+                viewMode === 'grid'
+                  ? 'bg-[var(--app-surface-subtle)] text-[var(--app-text)] font-semibold'
+                  : 'text-[var(--app-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]/60'
+              }`}
+            >
+              {viewMode === 'grid' ? <List className="h-3.5 w-3.5" /> : <LayoutGrid className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{viewMode === 'grid' ? (locale === 'zh-TW' ? '清單' : 'List') : (locale === 'zh-TW' ? '網格' : 'Grid')}</span>
+            </button>
+
+            {viewMode === 'list' && (
+              <button
+                type="button"
+                onClick={toggleDensityMode}
+                aria-label={densityMode === 'compact' ? (locale === 'zh-TW' ? '切換為詳細列表' : 'Switch to detailed') : (locale === 'zh-TW' ? '切換為精簡列表' : 'Switch to compact')}
+                title={densityMode === 'compact' ? (locale === 'zh-TW' ? '切換為詳細列表' : 'Switch to detailed') : (locale === 'zh-TW' ? '切換為精簡列表' : 'Switch to compact')}
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium transition-colors tactile-press shrink-0 ${
+                  densityMode === 'detailed'
+                    ? 'bg-[var(--app-surface-subtle)] text-[var(--app-text)] font-semibold'
+                    : 'text-[var(--app-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]/60'
+                }`}
+              >
+                {densityMode === 'compact' ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                <span>{densityMode === 'compact' ? (locale === 'zh-TW' ? '精簡' : 'Compact') : (locale === 'zh-TW' ? '詳細' : 'Detailed')}</span>
+              </button>
             )}
-          </button>
 
-          <button
-            type="button"
-            onClick={toggleViewMode}
-            aria-label={viewMode === 'grid' ? (locale === 'zh-TW' ? '切換為清單模式' : 'Switch to list view') : (locale === 'zh-TW' ? '切換為雙欄網格' : 'Switch to grid view')}
-            title={viewMode === 'grid' ? (locale === 'zh-TW' ? '切換為清單模式' : 'Switch to list view') : (locale === 'zh-TW' ? '切換為雙欄網格' : 'Switch to grid view')}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium rounded-xl border transition-colors tactile-press shrink-0 ${
-              viewMode === 'grid'
-                ? 'bg-[var(--app-surface-subtle)] border-[var(--app-border)] text-[var(--app-text)] font-semibold'
-                : 'bg-[var(--app-surface)] border-[var(--app-border)] text-[var(--app-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]'
-            }`}
-          >
-            {viewMode === 'grid' ? <List className="h-3.5 w-3.5" /> : <LayoutGrid className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">{viewMode === 'grid' ? (locale === 'zh-TW' ? '清單' : 'List') : (locale === 'zh-TW' ? '網格' : 'Grid')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleDensityMode}
-            aria-label={densityMode === 'compact' ? (locale === 'zh-TW' ? '切換為詳細卡片' : 'Switch to detailed') : (locale === 'zh-TW' ? '切換為精簡卡片' : 'Switch to compact')}
-            title={densityMode === 'compact' ? (locale === 'zh-TW' ? '切換為詳細卡片' : 'Switch to detailed') : (locale === 'zh-TW' ? '切換為精簡卡片' : 'Switch to compact')}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium rounded-xl border transition-colors tactile-press shrink-0 ${
-              densityMode === 'compact'
-                ? 'bg-[var(--app-surface-subtle)] border-[var(--app-border)] text-[var(--app-text)] font-semibold'
-                : 'bg-[var(--app-surface)] border-[var(--app-border)] text-[var(--app-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]'
-            }`}
-          >
-            {densityMode === 'compact' ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-            <span>{densityMode === 'compact' ? (locale === 'zh-TW' ? '精簡' : 'Compact') : (locale === 'zh-TW' ? '詳細' : 'Detailed')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => { setIsSelecting((value) => !value); setSelectedIds(new Set()); }}
-            aria-label={isSelecting ? t('cancelSelect') : t('batchMode')}
-            title={isSelecting ? t('cancelSelect') : t('batchMode')}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium rounded-xl border transition-colors tactile-press shrink-0 ${
-              isSelecting
-                ? 'bg-[var(--app-accent-soft)] border-[var(--app-accent)] text-[var(--app-accent-strong)] font-semibold'
-                : 'border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]'
-            }`}
-          >
-            <CheckSquare className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{isSelecting ? t('cancelSelect') : t('batchMode')}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => { setIsSelecting((value) => !value); setSelectedIds(new Set()); }}
+              aria-label={isSelecting ? t('cancelSelect') : t('batchMode')}
+              title={isSelecting ? t('cancelSelect') : t('batchMode')}
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium transition-colors tactile-press shrink-0 ${
+                isSelecting
+                  ? 'bg-[var(--app-accent-soft)] text-[var(--app-accent-strong)] font-semibold'
+                  : 'text-[var(--app-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]/60'
+              }`}
+            >
+              <CheckSquare className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{isSelecting ? t('cancelSelect') : t('batchMode')}</span>
+            </button>
+          </div>
         </div>
       </div>
-
-      <p className="sm:hidden ui-meta text-[var(--app-muted)] hidden">右滑物品：今天已換，可復原 · 左滑：更多操作。空白處左右滑可切換頁面。</p>
 
       {/* Filter Drawer */}
       {showFilters && (
@@ -362,10 +387,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="app-surface rounded-xl border border-[var(--app-border)] p-8 text-center shadow-xs">
             <Package className="mx-auto mb-2 h-8 w-8 text-[var(--app-muted-low)]" />
             <h3 className="text-base font-semibold text-[var(--app-text)]">
-              {items.length === 0 ? (!user ? t('guestModeClearedTitle') : t('emptyItemsTitle')) : (locale === 'zh-TW' ? '沒有符合條件的耗材' : 'No matching items')}
+              {items.length === 0 ? (!user ? t('guestModeClearedTitle') : t('emptyItemsTitle')) : (locale === 'zh-TW' ? '沒有符合條件的物品' : 'No matching items')}
             </h3>
             <p className="text-sm text-[var(--app-muted)] mx-auto mt-1 max-w-xs font-medium">
-              {items.length === 0 ? (!user ? t('guestModeClearedDesc') : t('emptyItemsDesc')) : (locale === 'zh-TW' ? '請嘗試清除篩選或調整搜尋關鍵字。' : 'Try clearing filters.')}
+              {items.length === 0 ? (!user ? t('guestModeClearedDesc') : t('emptyItemsDesc')) : (locale === 'zh-TW' ? '請嘗試清除篩選或調整關鍵字。' : 'Try clearing filters.')}
             </p>
             {items.length === 0 && (
               <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -376,11 +401,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     className="app-primary px-4 py-2 text-sm font-bold rounded-xl shadow-xs tactile-press flex items-center gap-1.5"
                   >
                     <Sparkles className="h-4 w-4" />
-                    {locale === 'zh-TW' ? '從範本庫挑選 (30+)' : 'Browse Presets'}
+                    {locale === 'zh-TW' ? '從範本庫挑選' : 'Browse Presets'}
                   </button>
                 )}
                 <button type="button" onClick={onOpenNewItem} className="app-control border border-[var(--app-border)] px-4 py-2 text-sm font-bold rounded-xl tactile-press flex items-center gap-1.5">
-                  <Plus className="h-4 w-4" />{locale === 'zh-TW' ? '自訂建立耗材' : 'Add custom item'}
+                  <Plus className="h-4 w-4" />{locale === 'zh-TW' ? '自訂新增' : 'Add custom item'}
                 </button>
                 {!user && onRestoreDemoItems && (
                   <button type="button" onClick={onRestoreDemoItems} className="px-3.5 py-2 text-sm font-bold rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-subtle)] text-[var(--app-text)] hover:bg-[var(--app-surface)] tactile-press">
@@ -409,30 +434,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 selectable={isSelecting}
                 isSelected={selectedIds.has(item.id)}
                 onToggleSelect={toggleSelected}
+                showStockName={showStockName}
               />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-            {filteredItems.map((item) => (
-              <ItemCard
-                key={item.id}
-                item={item}
-                viewMode="list"
-                isCompact={densityMode === 'compact'}
-                onReplace={onReplace}
-                onAdjustStock={onAdjustStock}
-                onEdit={onEdit}
-                onDelete={onDelete}
-                onViewHistory={onViewHistory}
-                onStartUsing={onStartUsing}
-                onSnooze={onSnooze}
-                onConsume={onConsume}
-                selectable={isSelecting}
-                isSelected={selectedIds.has(item.id)}
-                onToggleSelect={toggleSelected}
-              />
-            ))}
+          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-visible">
+            <div className="hidden md:grid md:grid-cols-[minmax(0,2.2fr)_140px_190px_124px_156px] items-center gap-3 px-4 py-2.5 bg-[var(--app-surface-subtle)] border-b border-[var(--app-border)] rounded-t-xl text-xs font-semibold text-[var(--app-muted)]">
+              <div>{locale === 'zh-TW' ? '品項與規格' : 'Item'}</div>
+              <div>{locale === 'zh-TW' ? '狀態' : 'Status'}</div>
+              <div>{locale === 'zh-TW' ? '週期與進度' : 'Schedule'}</div>
+              <div className="text-center">{locale === 'zh-TW' ? '備品' : 'Stock'}</div>
+              <div className="text-right">{locale === 'zh-TW' ? '操作' : 'Action'}</div>
+            </div>
+            <div className="divide-y divide-[var(--app-border)]">
+              {filteredItems.map((item) => (
+                <ItemCard
+                  key={item.id}
+                  item={item}
+                  viewMode="list"
+                  isCompact={densityMode === 'compact'}
+                  onReplace={onReplace}
+                  onAdjustStock={onAdjustStock}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                  onViewHistory={onViewHistory}
+                  onStartUsing={onStartUsing}
+                  onSnooze={onSnooze}
+                  onConsume={onConsume}
+                  selectable={isSelecting}
+                  isSelected={selectedIds.has(item.id)}
+                  onToggleSelect={toggleSelected}
+                  showStockName={showStockName}
+                />
+              ))}
+            </div>
           </div>
         )}
       </section>

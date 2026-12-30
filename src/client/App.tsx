@@ -1069,7 +1069,7 @@ export const App: React.FC = () => {
         style={{ touchAction: 'pan-y pinch-zoom' }}
         className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain w-full"
       >
-        <div className="max-w-3xl md:max-w-4xl lg:max-w-5xl w-full mx-auto px-3.5 sm:px-6 pt-3 md:pt-5 main-content-pb">
+        <div className="max-w-3xl md:max-w-4xl lg:max-w-6xl w-full mx-auto px-3.5 sm:px-6 pt-3 md:pt-5 main-content-pb">
         <GuestStatusBanner
           signedIn={Boolean(user)}
           localCount={user ? pendingGuestCount : items.filter((item) => !DEMO_ITEM_IDS.has(item.id)).length}
@@ -1115,6 +1115,7 @@ export const App: React.FC = () => {
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             onOpenBatchPhoto={() => setIsPhotoModalOpen(true)}
+            showStockName={currentStockId === 'all' && stocks.length > 1}
           />
         )}
 
@@ -1171,7 +1172,7 @@ export const App: React.FC = () => {
                   已完成更換：{undoToast.itemName}
                 </p>
                 <p className="ui-meta text-[var(--app-muted)] truncate">
-                  {undoToast.snapshot.backupStock > 0 ? '備品扣減 1 · 週期已重置為今日' : '無備品可扣減 · 週期已重置為今日'}
+                  {undoToast.snapshot.backupStock > 0 ? '備品 -1，週期已重置' : '週期已重置'}
                 </p>
               </div>
             </div>

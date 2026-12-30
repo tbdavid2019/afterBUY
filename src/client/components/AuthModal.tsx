@@ -4,6 +4,7 @@ import { api } from '../api.ts';
 import { UserSession } from '../../shared/types.ts';
 import { useTranslation } from '../i18n/index.tsx';
 import { useImeGuard } from '../utils/ime.ts';
+import { useDialog } from '../hooks/useDialog.ts';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -14,6 +15,7 @@ interface AuthModalProps {
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSuccess }) => {
   const { t } = useTranslation();
   const ime = useImeGuard();
+  const { containerRef } = useDialog({ isOpen, onClose });
   const [email, setEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [step, setStep] = useState<'email' | 'otp' | 'prompt_passkey'>('email');
@@ -139,6 +141,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm modal-backdrop-animate" onClick={onClose}>
       <div
+        ref={containerRef}
         role="dialog"
         aria-modal="true"
         aria-label="登入與 Passkey 驗證"
@@ -162,11 +165,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
               <div className="w-12 h-12 rounded-2xl app-primary-soft border mx-auto flex items-center justify-center mb-3">
                 <Fingerprint className="w-6 h-6 text-[var(--app-accent-strong)]" />
               </div>
-              <h2 className="ui-section-title text-[var(--app-text)]">無密碼登入 / 註冊</h2>
+              <h2 className="ui-section-title text-[var(--app-text)]">登入 / 註冊</h2>
               <p className="ui-meta text-[var(--app-muted)] mt-1">
-                使用生物辨識或 Email 驗證碼，免記任何密碼
+                首次驗證 Email 即自動建立帳號
               </p>
-              <p className="ui-meta text-[var(--app-muted)] mt-2">首次驗證 Email 即建立帳號。試用時新增的物品可在登入後帶入，不必重新輸入。</p>
             </div>
 
             {/* 1-Click Passkey Button */}
@@ -181,7 +183,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
               ) : (
                 <>
                   <Fingerprint className="w-5 h-5" />
-                  <span>使用 Face ID / 指紋秒登</span>
+                  <span>使用 Face ID / 指紋登入</span>
                 </>
               )}
             </button>
@@ -195,7 +197,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             {/* Email OTP Input Form */}
             <form {...ime.formProps} onSubmit={handleSendOtp} className="space-y-3">
               <div>
-                <label className="block ui-label font-semibold text-[var(--app-text)] mb-1">電子信箱 Email</label>
+                <label className="block ui-label font-semibold text-[var(--app-text)] mb-1">Email</label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-[var(--app-muted)] absolute left-3.5 top-3.5" />
                   <input
@@ -220,7 +222,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 disabled={loading || !email}
                 className="w-full min-h-11 flex items-center justify-center gap-2 app-control ui-button hover:border-[var(--app-accent)] font-semibold rounded-xl border tactile-press disabled:opacity-50"
               >
-                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <>發送 6 位數驗證碼 <ArrowRight className="w-3.5 h-3.5" /></>}
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <>發送驗證碼 <ArrowRight className="w-3.5 h-3.5" /></>}
               </button>
             </form>
           </div>
@@ -235,7 +237,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
               </div>
               <h2 className="ui-section-title text-[var(--app-text)]">輸入驗證碼</h2>
               <p className="ui-meta text-[var(--app-muted)] mt-1">
-                已發送 6 位數驗證碼至 <span className="text-[var(--app-accent-strong)] font-semibold">{email}</span>
+                驗證碼已寄至 <span className="text-[var(--app-accent-strong)] font-semibold">{email}</span>
               </p>
             </div>
 
@@ -304,9 +306,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 mx-auto flex items-center justify-center mb-3">
               <Sparkles className="w-7 h-7" />
             </div>
-            <h2 className="ui-section-title text-[var(--app-text)]">啟用 Face ID / 指紋秒登？</h2>
+            <h2 className="ui-section-title text-[var(--app-text)]">啟用 Face ID / 指紋登入？</h2>
             <p className="ui-body text-[var(--app-muted)] mt-2 leading-relaxed">
-              為此裝置啟用 Passkey，下次打開 {t('appName')} 只要按一下指紋或人臉辨識即可直接登入，無須再收驗證碼！
+              下次打開 {t('appName')} 可直接以生物辨識登入，不需再收驗證碼。
             </p>
 
             <div className="mt-6 space-y-2">

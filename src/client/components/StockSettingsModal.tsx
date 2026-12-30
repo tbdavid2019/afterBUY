@@ -14,7 +14,6 @@ import {
   Settings,
   UserCheck,
   UserPlus,
-  Lightbulb,
 } from 'lucide-react';
 import { StockResponse, StockMemberResponse, StockInviteResponse, StockRole, UserSession } from '../../shared/types.ts';
 import { useTranslation } from '../i18n/index.tsx';
@@ -260,7 +259,7 @@ export const StockSettingsModal: React.FC<StockSettingsModalProps> = ({
                 {stock?.name || t('stockSettings')}
               </h3>
               <p className="text-sm text-[var(--app-muted)]">
-                {t('roleOwner')}: {stock?.ownerId === user?.id ? (locale === 'zh-TW' ? '您' : 'You') : '成員'} · {(members || []).length} 位成員
+                {(members || []).length} 位成員
               </p>
             </div>
           </div>
@@ -289,44 +288,32 @@ export const StockSettingsModal: React.FC<StockSettingsModalProps> = ({
                 </div>
               )}
 
-              {/* 1. 邀請成員專屬卡片 (最顯眼位置) */}
+              {/* 1. 邀請成員專屬卡片 */}
               {isAdminOrOwner && (
                 <section className="p-4 rounded-2xl bg-[var(--app-accent-soft)] border border-[var(--app-border)] space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-base font-bold text-[var(--app-text)] flex items-center gap-2">
-                      <UserPlus className="w-4 h-4 text-[var(--app-accent-strong)]" />
-                      <span>邀請家人或夥伴加入「{stock?.name}」</span>
-                    </h4>
-                    <span className="ui-badge px-2.5 py-1 rounded-full bg-[var(--app-surface)] text-[var(--app-muted)] font-semibold border border-[var(--app-border)]">
-                      免記密碼 · 點擊秒加入
-                    </span>
-                  </div>
+                  <h4 className="text-base font-bold text-[var(--app-text)] flex items-center gap-2">
+                    <UserPlus className="w-4 h-4 text-[var(--app-accent-strong)]" />
+                    <span>邀請加入「{stock?.name}」</span>
+                  </h4>
 
                   {(invites || []).length > 0 ? (
-                    <div className="space-y-3">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--app-surface)] border border-[var(--app-border)] p-4 rounded-xl shadow-sm">
-                        <div>
-                          <div className="ui-meta text-[var(--app-muted)] font-medium mb-1">
-                            專屬 8 碼邀請代碼（有效期 7 天）
-                          </div>
-                          <div className="font-mono text-2xl font-black text-[var(--app-accent-strong)] tracking-widest">
-                            {invites[0].code}
-                          </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--app-surface)] border border-[var(--app-border)] p-4 rounded-xl shadow-sm">
+                      <div>
+                        <div className="ui-meta text-[var(--app-muted)] font-medium mb-1">
+                          邀請碼（7 天內有效）
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyInviteLink(invites[0].code)}
-                          className="app-primary px-5 py-2.5 rounded-xl ui-label font-bold flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all shrink-0 min-h-11"
-                        >
-                          {copiedInvite ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                          <span>{copiedInvite ? '已複製邀請連結！' : '一鍵複製專屬邀請連結'}</span>
-                        </button>
+                        <div className="font-mono text-2xl font-black text-[var(--app-accent-strong)] tracking-widest">
+                          {invites[0].code}
+                        </div>
                       </div>
-
-                      <p className="ui-meta text-[var(--app-muted)] leading-relaxed flex items-center gap-1.5">
-                        <Lightbulb className="w-4 h-4 text-[var(--app-accent-strong)] shrink-0" />
-                        <span><strong>分享方式</strong>：點擊上方按鈕複製連結，直接貼給家人（如 LINE / 微信 / 簡訊），對方點開連結即可自動加入共同管理！</span>
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyInviteLink(invites[0].code)}
+                        className="app-primary px-5 py-2.5 rounded-xl ui-label font-bold flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all shrink-0 min-h-11"
+                      >
+                        {copiedInvite ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                        <span>{copiedInvite ? '已複製連結' : '複製邀請連結'}</span>
+                      </button>
                     </div>
                   ) : (
                     <button

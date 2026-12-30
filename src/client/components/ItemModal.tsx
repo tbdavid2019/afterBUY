@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   X,
   Sparkles,
@@ -14,7 +14,6 @@ import {
   SlidersHorizontal,
   Search,
   Plus,
-  ArrowRight,
   Trash2,
 } from 'lucide-react';
 import { ItemResponse, ItemCategory, TrackingMode, UserSession, StockResponse, ActiveUnitInstance } from '../../shared/types.ts';
@@ -26,6 +25,7 @@ import { api } from '../api.ts';
 import { useTranslation } from '../i18n/index.tsx';
 import { useSwipeGesture } from '../hooks/useSwipeGesture.ts';
 import { useImeGuard } from '../utils/ime.ts';
+import { useDialog } from '../hooks/useDialog.ts';
 
 const PRESET_CATEGORIES = [
   { id: 'all', label: '全部' },
@@ -244,17 +244,12 @@ export const ItemModal: React.FC<ItemModalProps> = ({
     setErrorMessage('');
   }, [itemToEdit, isOpen, currentStockId, stocks, initialPreset, initialTab]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
-        if (hasUnsavedInput.current && !window.confirm('尚未儲存的內容會捨棄，確定關閉？')) return;
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const handleRequestClose = useCallback(() => {
+    if (hasUnsavedInput.current && !window.confirm('尚未儲存的內容會捨棄，確定關閉？')) return;
+    onClose();
+  }, [onClose]);
+
+  const { containerRef } = useDialog({ isOpen, onClose: handleRequestClose });
 
   const filteredPresets = useMemo(() => {
     const q = presetSearch.trim().toLowerCase();
@@ -641,22 +636,23 @@ export const ItemModal: React.FC<ItemModalProps> = ({
 
   return (
     <div
+      onClick={handleRequestClose}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm modal-backdrop-animate"
     >
-      <div role="dialog" aria-modal="true" aria-labelledby="item-modal-title" style={sheetSwipe.offset > 0 ? { animation: 'none', transform: `translateY(${sheetSwipe.offset}px)` } : undefined} className="app-surface border border-[var(--app-border)] rounded-t-3xl sm:rounded-2xl w-full max-w-lg max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden sheet-content-animate sm:modal-content-animate">
+      <div
+        ref={containerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="item-modal-title"
+        onClick={(e) => e.stopPropagation()}
+        style={sheetSwipe.offset > 0 ? { animation: 'none', transform: `translateY(${sheetSwipe.offset}px)` } : undefined}
+        className="app-surface border border-[var(--app-border)] rounded-t-3xl sm:rounded-2xl w-full max-w-lg max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden sheet-content-animate sm:modal-content-animate"
+      >
         {/* Header */}
         <div {...sheetSwipe.handlers} data-swipe-surface="sheet" style={{ touchAction: 'none' }} className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--app-border)]">
-          <div className="min-w-0 pr-2">
-            <h2 id="item-modal-title" className="ui-section-title text-[var(--app-text)] tracking-tight">
-              {itemToEdit ? '編輯物品' : '新增追蹤物品'}
-            </h2>
-            <p className="sm:hidden ui-meta text-[var(--app-muted)]">從標題往下滑可關閉</p>
-            {!itemToEdit && (
-              <p className="ui-meta text-[var(--app-muted)] text-xs mt-0.5 truncate">
-                {activeTab === 'presets' ? '選一個後會帶入圖片、名稱、分類與建議週期' : '自訂名稱、模式與生活週期規格'}
-              </p>
-            )}
-          </div>
+          <h2 id="item-modal-title" className="ui-section-title text-[var(--app-text)] tracking-tight">
+            {itemToEdit ? '編輯物品' : '新增物品'}
+          </h2>
           <button
             type="button"
             onClick={onClose}
@@ -681,7 +677,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 }`}
               >
                 <Sparkles className="w-4 h-4" />
-                <span>常用耗材範本庫</span>
+                <span>常用範本</span>
               </button>
               <button
                 type="button"
@@ -693,13 +689,13 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 }`}
               >
                 <SlidersHorizontal className="w-4 h-4" />
-                <span>自訂填寫表單</span>
+                <span>自訂表單</span>
               </button>
             </div>
           </div>
         )}
 
-        {/* Tab 1: Full Searchable Presets Catalog (Matching User Reference Image) */}
+        {/* Tab 1: Full Searchable Presets Catalog */}
         {activeTab === 'presets' && !itemToEdit ? (
           <div className="flex-1 overflow-hidden flex flex-col">
             {/* Search Input & Category Pills */}
@@ -710,7 +706,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                   type="text"
                   value={presetSearch}
                   onChange={(e) => setPresetSearch(e.target.value)}
-                  placeholder="搜尋物品名稱或備註（如：魚油、垃圾袋、衛生紙）"
+                  placeholder="搜尋範本（如：魚油、垃圾袋、衛生紙）"
                   className="w-full bg-[var(--app-surface)] border border-[var(--app-border)] focus:border-[var(--app-accent)] rounded-xl pl-10 pr-9 min-h-11 ui-body text-[var(--app-text)] outline-none placeholder:text-[var(--app-muted-low)] transition-all shadow-xs"
                 />
                 {presetSearch && (
@@ -749,9 +745,8 @@ export const ItemModal: React.FC<ItemModalProps> = ({
 
             {/* Presets List */}
             <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
-              <div className="flex items-center justify-between text-xs text-[var(--app-muted)] font-semibold px-1 pb-1">
-                <span>共 {filteredPresets.length} 款生活耗材範本</span>
-                <span>點擊卡片帶入表單 · 或點直接加入</span>
+              <div className="text-xs text-[var(--app-muted)] font-semibold px-1 pb-1">
+                共 {filteredPresets.length} 款
               </div>
 
               {filteredPresets.length === 0 ? (
@@ -759,8 +754,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                   <div className="w-12 h-12 rounded-2xl app-primary-soft border mx-auto flex items-center justify-center">
                     <SlidersHorizontal className="w-5 h-5 text-[var(--app-accent-strong)]" />
                   </div>
-                  <p className="ui-body text-[var(--app-text)] font-semibold">找不到符合「{presetSearch}」的耗材範本</p>
-                  <p className="ui-meta text-[var(--app-muted)]">您可以自訂名稱新增物品，或嘗試更換關鍵字。</p>
+                  <p className="ui-body text-[var(--app-text)] font-semibold">找不到「{presetSearch}」</p>
                   <button
                     type="button"
                     onClick={() => {
@@ -770,7 +764,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                     className="app-primary ui-button min-h-10 px-4 rounded-xl text-sm font-bold shadow-xs inline-flex items-center gap-1.5"
                   >
                     <Plus className="w-4 h-4" />
-                    以「{presetSearch || '自訂耗材'}」開啟建立表單
+                    以「{presetSearch || '自訂耗材'}」建立
                   </button>
                 </div>
               ) : (
@@ -847,7 +841,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                             ? 'bg-emerald-500 text-white shadow-xs'
                             : 'app-primary-soft text-[var(--app-accent-strong)] hover:app-primary border border-[var(--app-accent)]/30 active:scale-95'
                         }`}
-                        title="點擊直接加入當前倉庫"
+                        title="直接加入當前倉庫"
                       >
                         {isAdded ? (
                           <>
@@ -859,7 +853,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                         ) : (
                           <>
                             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                            <span>直接加入</span>
+                            <span>加入</span>
                           </>
                         )}
                       </button>
@@ -868,65 +862,27 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 })
               )}
             </div>
-
-            {/* Bottom bar of presets tab */}
-            <div className="p-3.5 border-t border-[var(--app-border)] bg-[var(--app-surface-subtle)] flex items-center justify-between shrink-0">
-              <span className="ui-meta text-[var(--app-muted)] text-xs">
-                想要自訂特殊規格？
-              </span>
-              <button
-                type="button"
-                onClick={() => setActiveTab('form')}
-                className="app-control ui-button min-h-9 px-3.5 rounded-xl border hover:border-[var(--app-accent)] text-xs font-semibold text-[var(--app-text)] flex items-center gap-1.5"
-              >
-                <span>切換至自訂表單</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
           </div>
         ) : (
           /* Tab 2: Custom Form Body */
-          <form {...ime.formProps} onChangeCapture={() => { hasUnsavedInput.current = true; }} onClickCapture={(event) => { if ((event.target as HTMLElement).closest('button')) hasUnsavedInput.current = true; }} onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
-            {!user && (
-              <div className="app-primary-soft border rounded-xl px-3.5 py-2.5 ui-meta flex items-center gap-2">
-                <Sparkles className="w-4 h-4 shrink-0 text-[var(--app-accent-strong)]" />
-                <span>{t('guestModeModalHint')}</span>
-              </div>
-            )}
-
-            {/* Active Preset indicator or switch to presets prompt */}
-            {!itemToEdit && selectedPresetName ? (
-              <div className="bg-[var(--app-surface-subtle)] border border-[var(--app-border)] rounded-2xl px-4 py-3 flex items-center justify-between shadow-xs">
-                <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                  <div className="w-8 h-8 rounded-xl app-primary-soft flex items-center justify-center shrink-0 border border-[var(--app-accent)]/20">
-                    <Sparkles className="w-4 h-4 text-[var(--app-accent-strong)]" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="ui-meta text-[11px] text-[var(--app-muted)]">已帶入生活範本規格</p>
-                    <p className="ui-body text-xs font-bold text-[var(--app-text)] truncate">{selectedPresetName}</p>
-                  </div>
+          <form {...ime.formProps} onChangeCapture={() => { hasUnsavedInput.current = true; }} onClickCapture={(event) => { const btn = (event.target as HTMLElement).closest('button'); if (btn && !btn.hasAttribute('data-no-dirty')) hasUnsavedInput.current = true; }} onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
+            {/* Active Preset indicator */}
+            {!itemToEdit && selectedPresetName && (
+              <div className="bg-[var(--app-surface-subtle)] border border-[var(--app-border)] rounded-2xl px-4 py-2.5 flex items-center justify-between shadow-xs">
+                <div className="min-w-0 pr-2">
+                  <p className="ui-meta text-[11px] text-[var(--app-muted)]">已套用範本</p>
+                  <p className="ui-body text-xs font-bold text-[var(--app-text)] truncate">{selectedPresetName}</p>
                 </div>
                 <button
                   type="button"
+                  data-no-dirty="true"
                   onClick={() => setActiveTab('presets')}
                   className="app-control ui-button min-h-8 px-3 rounded-lg border hover:border-[var(--app-accent)] text-xs font-semibold text-[var(--app-accent-strong)] shrink-0"
                 >
-                  重新選擇
+                  重選
                 </button>
               </div>
-            ) : !itemToEdit ? (
-              <div className="bg-[var(--app-surface-subtle)] border border-[var(--app-border)] rounded-2xl px-4 py-2.5 flex items-center justify-between text-xs">
-                <span className="ui-meta text-[var(--app-muted)]">填寫自訂物品規格，或從範本快速帶入</span>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('presets')}
-                  className="ui-button font-bold text-[var(--app-accent-strong)] hover:underline flex items-center gap-1 shrink-0 ml-2"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>瀏覽耗材範本庫</span>
-                </button>
-              </div>
-            ) : null}
+            )}
 
           {/* Item Name */}
           <div>
@@ -941,10 +897,10 @@ export const ItemModal: React.FC<ItemModalProps> = ({
             />
           </div>
 
-          {/* Stock Space Selector */}
-          {user && stocks.length > 0 && !itemToEdit && (
+          {/* Stock Space Selector (Only shown when user has multiple stocks) */}
+          {user && stocks.length > 1 && !itemToEdit && (
             <div>
-              <label className="block ui-label font-semibold text-[var(--app-text)] mb-1">所屬倉庫 (Stock)</label>
+              <label className="block ui-label font-semibold text-[var(--app-text)] mb-1">所屬倉庫</label>
               <select
                 value={selectedStockId}
                 onChange={(e) => setSelectedStockId(e.target.value)}
@@ -1330,10 +1286,10 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                       {Number(initialQuantity) > 0 && Number(dailyUsage) > 0 && (
                         <div className="app-primary-soft border border-[var(--app-accent)]/20 rounded-xl px-3 py-2 ui-meta flex items-center justify-between">
                           <span className="text-[var(--app-text)]">
-                            💡 {containerWord} {initialQuantity} {quantityUnit} ÷ 每天 {dailyUsage} {quantityUnit}
+                            {containerWord} {initialQuantity} {quantityUnit} ÷ 每天 {dailyUsage} {quantityUnit}
                           </span>
                           <span className="font-bold text-[var(--app-accent-strong)] tabular-nums">
-                            約可使用 {Math.ceil(Number(initialQuantity) / Number(dailyUsage))} 天
+                            約 {Math.ceil(Number(initialQuantity) / Number(dailyUsage))} 天
                           </span>
                         </div>
                       )}
@@ -1361,14 +1317,11 @@ export const ItemModal: React.FC<ItemModalProps> = ({
           {/* Active In-Use Units & Backup Stock Grid */}
           <div className="space-y-2">
             <div className="grid grid-cols-2 gap-3">
-              {/* Left Column: Active Units (Concurrently in-use / opened) */}
+              {/* Left Column: Active Units */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="ui-label font-semibold text-[var(--app-text)] flex items-center gap-1 truncate">
-                    <span>同時在用數量</span>
-                  </label>
-                  <span className="ui-meta text-[var(--app-accent-strong)] font-semibold shrink-0">開封現役</span>
-                </div>
+                <label className="block ui-label font-semibold text-[var(--app-text)] mb-1 truncate">
+                  同時在用數量
+                </label>
                 <input
                   type="number"
                   min="1"
@@ -1389,21 +1342,14 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                     }
                   }}
                   className="w-full bg-[var(--app-bg)] border border-[var(--app-border)] focus:border-[var(--app-accent)] rounded-xl px-3.5 min-h-11 text-[var(--app-text)] outline-none font-bold ui-body tabular-nums"
-                  title="多處同時在用數量（如多間浴室各放 1 瓶洗髮精，或客廳、房間同時開 4 包衛生紙）"
                 />
-                <p className="ui-meta text-[var(--app-muted)] mt-1 text-[11px] leading-tight">
-                  多處現役（如多間衛浴或客廳餐桌各開）
-                </p>
               </div>
 
-              {/* Right Column: Backup Stock (Cabinet / drawer reserves) */}
+              {/* Right Column: Backup Stock */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="ui-label font-semibold text-[var(--app-text)] truncate">
-                    <span>未拆封備品</span>
-                  </label>
-                  <span className="ui-meta text-[var(--app-muted)] shrink-0">櫃子庫存</span>
-                </div>
+                <label className="block ui-label font-semibold text-[var(--app-text)] mb-1 truncate">
+                  未拆封備品
+                </label>
                 <input
                   type="number"
                   min="0"
@@ -1424,35 +1370,16 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                   }}
                   className="w-full bg-[var(--app-bg)] border border-[var(--app-border)] focus:border-[var(--app-accent)] rounded-xl px-3.5 min-h-11 text-[var(--app-text)] outline-none font-bold ui-body tabular-nums"
                 />
-                <p className="ui-meta text-[var(--app-muted)] mt-1 text-[11px] leading-tight">
-                  {trackingMode === 'quantity' ? '用盡開新備品時自動扣 1' : '換新時從備品扣 1'}
-                </p>
               </div>
-            </div>
-
-            {/* Total Inventory Summary Banner */}
-            <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-xs text-[var(--app-muted)]">
-              <span className="truncate">
-                庫存彙總：
-                <strong className="text-[var(--app-accent-strong)] font-bold">{activeUnits || 1}</strong> {trackingMode === 'quantity' ? (quantityUnit || '件') : '件'}使用中 + <strong className="text-[var(--app-text)] font-bold">{backupStock === '' ? 0 : backupStock}</strong> 件備品
-              </span>
-              <span className="shrink-0 font-bold text-[var(--app-text)] ml-2">
-                共 {(Number(activeUnits) || 1) + (Number(backupStock) || 0)} 件
-              </span>
             </div>
 
             {/* Multi-Unit Concurrent Breakdown Editor */}
             {(Number(activeUnits) || 1) > 1 && (
               <div className="p-3.5 sm:p-4 rounded-2xl border border-[var(--app-accent)]/30 bg-[var(--app-surface-subtle)] space-y-3">
                 <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="text-xs sm:text-sm font-bold text-[var(--app-text)] flex items-center gap-1.5">
-                      <span>同時在用各處設置 ({activeUnitsList.length} 處現役)</span>
-                    </h4>
-                    <p className="ui-meta text-[var(--app-muted)] text-[11px] mt-0.5">
-                      各處記錄名稱與獨立啟用時間，日後可針對各位置個別換新
-                    </p>
-                  </div>
+                  <h4 className="text-xs sm:text-sm font-bold text-[var(--app-text)]">
+                    使用位置 ({activeUnitsList.length})
+                  </h4>
                   <button
                     type="button"
                     onClick={handleAddUnit}
@@ -1513,6 +1440,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
           <div className="border border-[var(--app-border)] rounded-2xl overflow-hidden bg-[var(--app-surface-subtle)]/40 transition-colors">
             <button
               type="button"
+              data-no-dirty="true"
               onClick={() => setShowAdvanced((prev) => !prev)}
               aria-expanded={showAdvanced}
               className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--app-surface-subtle)] transition-colors tactile-press"
@@ -1521,14 +1449,9 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 <div className="w-8 h-8 rounded-xl bg-[var(--app-bg)] border border-[var(--app-border)] flex items-center justify-center shrink-0 text-[var(--app-accent-strong)]">
                   <SlidersHorizontal className="w-4 h-4" />
                 </div>
-                <div className="min-w-0">
-                  <span className="ui-label font-semibold text-[var(--app-text)] flex items-center gap-1.5">
-                    更多詳細資料 (選填)
-                  </span>
-                  <span className="ui-meta text-[var(--app-muted)] block truncate text-xs">
-                    照片、規格型號、金額、存放位置、備忘
-                  </span>
-                </div>
+                <span className="ui-label font-semibold text-[var(--app-text)]">
+                  更多欄位（選填）
+                </span>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
@@ -1552,7 +1475,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                   <div className="flex items-center justify-between">
                     <label className="ui-label font-semibold text-[var(--app-text)] flex items-center gap-1.5">
                       <Camera className="w-4 h-4 text-[var(--app-accent-strong)]" />
-                      <span>物品實體照片 / 插圖</span>
+                      <span>物品照片</span>
                     </label>
                     {imageUrl && (
                       <button
@@ -1631,7 +1554,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 {/* Price & Spec Model */}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block ui-label font-semibold text-[var(--app-text)] mb-1">購買金額 (NT$)</label>
+                    <label className="block ui-label font-semibold text-[var(--app-text)] mb-1">金額 (NT$)</label>
                     <input
                       type="number"
                       min="0"
@@ -1645,7 +1568,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                     <label className="block ui-label font-semibold text-[var(--app-text)] mb-1">規格 / 型號</label>
                     <input
                       type="text"
-                      placeholder="例如：3號(AA) / 003黑色"
+                      placeholder="例如：3號(AA)"
                       value={specModel}
                       onChange={(e) => setSpecModel(e.target.value)}
                       className="w-full bg-[var(--app-bg)] border border-[var(--app-border)] rounded-xl px-3 min-h-11 text-[var(--app-text)] outline-none ui-body placeholder:text-[var(--app-muted-low)]"
@@ -1655,10 +1578,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
 
                 {/* Min Stock Alert */}
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="ui-label font-semibold text-[var(--app-text)]">補貨警示門檻 (低於此數觸發補貨)</label>
-                    <span className="ui-meta text-[var(--app-muted)]">預設為 1</span>
-                  </div>
+                  <label className="block ui-label font-semibold text-[var(--app-text)] mb-1">補貨門檻</label>
                   <input
                     type="number"
                     min="0"
@@ -1683,13 +1603,10 @@ export const ItemModal: React.FC<ItemModalProps> = ({
 
                 {/* Location */}
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="ui-label font-semibold text-[var(--app-text)]">存放位置 (選填)</label>
-                    <span className="ui-meta text-[var(--app-muted)]">方便找備品與打掃</span>
-                  </div>
+                  <label className="block ui-label font-semibold text-[var(--app-text)] mb-1">存放位置</label>
                   <input
                     type="text"
-                    placeholder="例如：主臥衛浴、廚房水槽下、陽台、儲藏室..."
+                    placeholder="例如：主臥衛浴、廚房、儲藏室"
                     value={location}
                     onChange={(e) => setLocation(e.target.value)}
                     className="w-full bg-[var(--app-bg)] border border-[var(--app-border)] focus:border-[var(--app-accent)] rounded-xl px-3.5 min-h-11 text-[var(--app-text)] outline-none ui-body placeholder:text-[var(--app-muted-low)]"
@@ -1717,10 +1634,10 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                   <div className="flex-1 min-w-0 pr-2">
                     <label className="ui-label font-semibold text-[var(--app-text)] flex items-center gap-1.5 cursor-pointer">
                       <Package className="w-4 h-4 text-[var(--app-accent-strong)]" />
-                      <span>先存放，還沒有要開始使用</span>
+                      <span>先存放（暫不啟用）</span>
                     </label>
-                    <p className="ui-meta text-[var(--app-muted)] mt-0.5 leading-relaxed">
-                      囤貨備品專用。開啟後暫不啟動倒數，日後在物品卡片點擊「開始使用」才開始計時。
+                    <p className="ui-meta text-[var(--app-muted)] mt-0.5">
+                      點擊「開始使用」後才計算週期
                     </p>
                   </div>
                   <button
@@ -1737,10 +1654,10 @@ export const ItemModal: React.FC<ItemModalProps> = ({
 
                 {/* Notes */}
                 <div>
-                  <label className="block ui-label font-semibold text-[var(--app-text)] mb-1">備註說明 (選填)</label>
+                  <label className="block ui-label font-semibold text-[var(--app-text)] mb-1">備註</label>
                   <input
                     type="text"
-                    placeholder="例如：型號 P-3101、第二道活性碳"
+                    placeholder="選填"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     className="w-full bg-[var(--app-bg)] border border-[var(--app-border)] rounded-xl px-3.5 min-h-11 text-[var(--app-text)] outline-none ui-body placeholder:text-[var(--app-muted-low)]"

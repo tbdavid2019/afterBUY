@@ -84,18 +84,11 @@ export const VersionNoticeModal: React.FC<VersionNoticeModalProps> = ({
               <Sparkles className="w-6 h-6 text-[var(--app-accent-strong)]" />
             </div>
             <div>
-              <span className="inline-block text-xs font-bold text-[var(--app-accent-strong)] tracking-wider">
-                這版新增
-              </span>
               <h2 className="ui-section-title text-[var(--app-text)] text-lg sm:text-xl font-bold leading-tight">
-                試用資料保留與手機操作更新
+                版本更新
               </h2>
             </div>
           </div>
-
-          <p className="ui-body text-[var(--app-muted)] leading-relaxed text-sm">
-            先試用、再登入帶入物品；手機滑動操作與輸入穩定性同步改善。
-          </p>
 
           {/* Checklist */}
           <div className="space-y-3 pt-1">

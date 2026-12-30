@@ -6,6 +6,7 @@ import { ItemCategory, TrackingMode, UserSession, ItemResponse } from '../../sha
 import { CATEGORIES, ITEM_PRESETS, ItemPreset } from '../utils/category.ts';
 import { computeItemStatus } from '../../shared/lifecycle.ts';
 import { businessDate } from '../../shared/date.ts';
+import { useDialog } from '../hooks/useDialog.ts';
 
 interface DraftItem {
   id: string;
@@ -51,6 +52,7 @@ export const BatchPhotoModal: React.FC<BatchPhotoModalProps> = ({
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const { containerRef } = useDialog({ isOpen, onClose });
 
   if (!isOpen) return null;
 
@@ -184,8 +186,18 @@ export const BatchPhotoModal: React.FC<BatchPhotoModalProps> = ({
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="批次拍照新增物品" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm modal-backdrop-animate">
-      <div className="app-surface w-full max-w-xl max-h-[90dvh] rounded-3xl border border-[var(--app-border)] shadow-2xl flex flex-col overflow-hidden modal-content-animate">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="批次拍照新增物品"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm modal-backdrop-animate"
+    >
+      <div
+        ref={containerRef}
+        onClick={(e) => e.stopPropagation()}
+        className="app-surface w-full max-w-xl max-h-[90dvh] rounded-3xl border border-[var(--app-border)] shadow-2xl flex flex-col overflow-hidden modal-content-animate"
+      >
         {/* Header */}
         <div className="flex items-center justify-between p-4 sm:p-5 border-b border-[var(--app-border)]">
           <div className="flex items-center gap-2.5">
@@ -230,47 +242,30 @@ export const BatchPhotoModal: React.FC<BatchPhotoModalProps> = ({
 
           {/* Action triggers: Big cards when 0 drafts, compact banner when > 0 drafts */}
           {drafts.length === 0 ? (
-            <div className="space-y-3">
-              <div className="text-center py-2">
-                <p className="ui-label font-bold text-[var(--app-accent-strong)]">
-                  {locale === 'zh-TW' ? '步驟 1：拍下您的耗材與物品實體' : 'Step 1: Snap photos of your items'}
-                </p>
-                <p className="ui-meta text-[var(--app-muted)] mt-1">
-                  {locale === 'zh-TW' ? '支援連續拍攝多張，拍完後可一鍵套用範本建立' : 'Take multiple photos, then apply presets with 1 click'}
-                </p>
-              </div>
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => cameraInputRef.current?.click()}
+                className="app-surface-subtle flex flex-col items-center justify-center p-5 rounded-2xl border border-dashed border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-control-hover)] transition-all text-center group active:scale-[0.98]"
+              >
+                <Camera className="w-8 h-8 text-[var(--app-accent-strong)] mb-2 group-hover:scale-110 transition-transform" />
+                <span className="ui-body font-bold text-[var(--app-text)]">
+                  {locale === 'zh-TW' ? '拍照上傳' : 'Camera'}
+                </span>
+              </button>
 
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  disabled={uploading}
-                  onClick={() => cameraInputRef.current?.click()}
-                  className="app-surface-subtle flex flex-col items-center justify-center p-5 rounded-2xl border border-dashed border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-control-hover)] transition-all text-center group active:scale-[0.98]"
-                >
-                  <Camera className="w-8 h-8 text-[var(--app-accent-strong)] mb-2 group-hover:scale-110 transition-transform" />
-                  <span className="ui-body font-bold text-[var(--app-text)]">
-                    {locale === 'zh-TW' ? '拍照連續上傳' : 'Capture with Camera'}
-                  </span>
-                  <span className="ui-meta text-[var(--app-muted)] mt-1">
-                    {locale === 'zh-TW' ? '啟動手機鏡頭連續拍' : 'Camera snapshot'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={uploading}
-                  onClick={() => galleryInputRef.current?.click()}
-                  className="app-surface-subtle flex flex-col items-center justify-center p-5 rounded-2xl border border-dashed border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-control-hover)] transition-all text-center group active:scale-[0.98]"
-                >
-                  <ImagePlus className="w-8 h-8 text-[var(--app-accent-strong)] mb-2 group-hover:scale-110 transition-transform" />
-                  <span className="ui-body font-bold text-[var(--app-text)]">
-                    {locale === 'zh-TW' ? '相簿選取多張' : 'Select from Photos'}
-                  </span>
-                  <span className="ui-meta text-[var(--app-muted)] mt-1">
-                    {locale === 'zh-TW' ? '一次多選批次匯入' : 'Batch gallery picker'}
-                  </span>
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => galleryInputRef.current?.click()}
+                className="app-surface-subtle flex flex-col items-center justify-center p-5 rounded-2xl border border-dashed border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-control-hover)] transition-all text-center group active:scale-[0.98]"
+              >
+                <ImagePlus className="w-8 h-8 text-[var(--app-accent-strong)] mb-2 group-hover:scale-110 transition-transform" />
+                <span className="ui-body font-bold text-[var(--app-text)]">
+                  {locale === 'zh-TW' ? '相簿選取' : 'Photos'}
+                </span>
+              </button>
             </div>
           ) : (
             /* Collapsed Action Banner */
@@ -279,14 +274,9 @@ export const BatchPhotoModal: React.FC<BatchPhotoModalProps> = ({
                 <div className="w-9 h-9 rounded-xl bg-[var(--app-accent-soft)] text-[var(--app-accent-strong)] flex items-center justify-center font-bold ui-label border border-[var(--app-border)]">
                   {drafts.length}
                 </div>
-                <div>
-                  <p className="ui-body font-bold text-[var(--app-text)]">
-                    {locale === 'zh-TW' ? `已擷取 ${drafts.length} 張照片` : `${drafts.length} photos ready`}
-                  </p>
-                  <p className="ui-meta text-[var(--app-muted)]">
-                    {locale === 'zh-TW' ? '點擊下方範本標籤可秒填資料' : 'Tap preset tags to auto-fill'}
-                  </p>
-                </div>
+                <p className="ui-body font-bold text-[var(--app-text)]">
+                  {locale === 'zh-TW' ? `已選 ${drafts.length} 張` : `${drafts.length} photos`}
+                </p>
               </div>
               <div className="flex gap-1.5">
                 <button
@@ -314,7 +304,7 @@ export const BatchPhotoModal: React.FC<BatchPhotoModalProps> = ({
           {uploading && (
             <div className="flex items-center justify-center gap-2 p-4 bg-[var(--app-surface-subtle)] border border-[var(--app-border)] rounded-2xl ui-body text-[var(--app-accent-strong)]">
               <Loader2 className="w-5 h-5 animate-spin" />
-              <span>{locale === 'zh-TW' ? '照片讀取處理中...' : 'Processing photos...'}</span>
+              <span>{locale === 'zh-TW' ? '處理中...' : 'Processing...'}</span>
             </div>
           )}
 
@@ -327,13 +317,6 @@ export const BatchPhotoModal: React.FC<BatchPhotoModalProps> = ({
           {/* Draft list */}
           {drafts.length > 0 && (
             <div className="space-y-3 pt-1">
-              <div className="flex items-center justify-between ui-meta text-[var(--app-muted)] px-1">
-                <span>{locale === 'zh-TW' ? '步驟 2：確認各項物品名稱與週期' : 'Step 2: Review details & cycle'}</span>
-                <span className="ui-meta text-[var(--app-accent-strong)] font-semibold">
-                  {locale === 'zh-TW' ? '點擊標籤秒套用' : 'Tap pills to fill'}
-                </span>
-              </div>
-
               <div className="space-y-3">
                 {drafts.map((draft, idx) => (
                   <div

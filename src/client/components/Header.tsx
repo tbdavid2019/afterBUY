@@ -40,10 +40,10 @@ export const Header: React.FC<HeaderProps> = ({
   const { locale, t } = useTranslation();
 
   return (
-    <header className="bg-[#FFB010] dark:bg-[#17324D] border-b border-[#DDC58B] dark:border-[#2E3F54] text-[#2B251A] dark:text-[#FFF9E8] sticky top-0 z-30 pt-safe transition-colors shadow-[0_4px_14px_rgba(79,58,14,0.08)]">
-      <div className="max-w-3xl md:max-w-4xl lg:max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2.5 sm:gap-3">
+    <header className="bg-[var(--app-surface)]/95 backdrop-blur-md border-b border-[var(--app-border)] text-[var(--app-text)] sticky top-0 z-30 pt-safe transition-colors">
+      <div className="max-w-3xl md:max-w-4xl lg:max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2.5 sm:gap-3">
         {/* Left: Logo & StockSwitcher */}
-        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 md:flex-initial">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1 md:flex-initial">
           <BrandLogo size="sm" className="shadow-2xs" />
           {user && onSelectStock && onOpenStockSettings && onRefreshStocks ? (
             <StockSwitcher
@@ -55,12 +55,12 @@ export const Header: React.FC<HeaderProps> = ({
               onRefreshStocks={onRefreshStocks}
             />
           ) : (
-            <div className="flex flex-col min-w-0">
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight leading-tight text-[#2B251A] dark:text-[#FFF9E8] truncate">
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-base sm:text-lg font-bold tracking-tight text-[var(--app-text)] truncate">
                 {t('appName')}
               </h1>
-              <span className="text-xs font-semibold leading-tight text-[#17324D] dark:text-[#FFD166]">
-                {locale === 'zh-TW' ? '試用 · 未登入' : 'Trial · Signed out'}
+              <span className="text-xs font-medium px-2 py-0.5 rounded-md bg-[var(--app-surface-subtle)] border border-[var(--app-border)] text-[var(--app-muted)] shrink-0">
+                {locale === 'zh-TW' ? '試用模式' : 'Trial'}
               </span>
             </div>
           )}
@@ -68,20 +68,20 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Center: Desktop search bar */}
         {onSearchChange !== undefined && (
-          <div className="hidden md:flex flex-1 max-w-xs lg:max-w-md mx-2 items-center relative">
-            <Search className="w-3.5 h-3.5 text-[#4A3C1D] dark:text-[#8899A6] absolute left-3 pointer-events-none" />
+          <div className="hidden md:flex flex-1 max-w-sm lg:max-w-md mx-2 items-center relative">
+            <Search className="w-4 h-4 text-[var(--app-muted)] absolute left-3 pointer-events-none" />
             <input
               type="text"
               value={searchQuery || ''}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder={locale === 'zh-TW' ? '搜尋耗材名稱、品牌或位置…' : 'Search items, brands, locations…'}
-              className="w-full pl-8 pr-8 py-1.5 text-base rounded-xl border border-[#DDC58B] dark:border-[#2E3F54] bg-[#FFF9E8] dark:bg-[#101F30] text-[#2B251A] dark:text-[#FFF9E8] placeholder-[#6B5733] dark:placeholder-[#9FB2C7] focus:outline-hidden focus:ring-2 focus:ring-[#17324D] dark:focus:ring-[#FFB010] transition-colors"
+              placeholder={locale === 'zh-TW' ? '搜尋品項、規格或位置…' : 'Search items, specs, locations…'}
+              className="w-full pl-9 pr-8 py-1.5 text-sm rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-subtle)]/70 focus:bg-[var(--app-input-bg)] text-[var(--app-text)] placeholder-[var(--app-muted)] focus:outline-hidden focus:border-[var(--app-accent)] transition-colors"
             />
             {Boolean(searchQuery) && (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
-                className="absolute right-2.5 text-[#7D6843] hover:text-[#2B251A] dark:text-[#6E8299] dark:hover:text-[#FFF9E8] p-0.5 rounded-full"
+                className="absolute right-2.5 text-[var(--app-muted)] hover:text-[var(--app-text)] p-0.5 rounded-full"
                 aria-label={locale === 'zh-TW' ? '清除搜尋' : 'Clear search'}
               >
                 <X className="w-3.5 h-3.5" />
@@ -90,7 +90,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         )}
 
-        {/* Right: Actions (mobile simplified to "+ 新增" + "登入" per UX design) */}
+        {/* Right: Actions */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {onOpenPresetCatalog && (
             <button
@@ -98,9 +98,9 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={onOpenPresetCatalog}
               aria-label={locale === 'zh-TW' ? '常用耗材範本庫' : 'Templates'}
               title={locale === 'zh-TW' ? '常用耗材範本庫' : 'Templates'}
-              className="hidden sm:flex bg-[#FFF9E8] dark:bg-[#182230] border border-[#CDB57A] dark:border-[#2E3F54] text-[#2B251A] dark:text-[#FFF9E8] hover:bg-[#FFF0CC] dark:hover:bg-[#212E40] min-h-10 px-2.5 items-center gap-1 rounded-xl text-xs font-semibold tactile-press transition-colors shadow-2xs"
+              className="hidden sm:inline-flex items-center gap-1.5 min-h-9 px-3 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] hover:bg-[var(--app-surface-subtle)] text-xs font-semibold text-[var(--app-text)] tactile-press transition-colors"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#17324D] dark:text-[#FFD166]" />
+              <Sparkles className="w-3.5 h-3.5 text-[var(--app-muted)]" />
               <span>{locale === 'zh-TW' ? '範本庫' : 'Templates'}</span>
             </button>
           )}
@@ -111,9 +111,9 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={onOpenBatchPhoto}
               aria-label={t('batchIntake')}
               title={t('batchIntake')}
-              className="hidden sm:flex bg-[#FFF9E8] dark:bg-[#182230] border border-[#CDB57A] dark:border-[#2E3F54] text-[#2B251A] dark:text-[#FFF9E8] hover:bg-[#FFF0CC] dark:hover:bg-[#212E40] min-h-10 px-2.5 items-center gap-1 rounded-xl text-xs font-semibold tactile-press transition-colors shadow-2xs"
+              className="hidden sm:inline-flex items-center gap-1.5 min-h-9 px-3 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] hover:bg-[var(--app-surface-subtle)] text-xs font-semibold text-[var(--app-text)] tactile-press transition-colors"
             >
-              <Camera className="w-3.5 h-3.5 text-[#17324D] dark:text-[#FFD166]" />
+              <Camera className="w-3.5 h-3.5 text-[var(--app-muted)]" />
               <span>{t('batchIntake')}</span>
             </button>
           )}
@@ -122,7 +122,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenNewItem}
             aria-label={locale === 'zh-TW' ? '新增耗材' : t('addItem')}
-            className="bg-[#17324D] text-[#FFF9E8] hover:bg-[#1E3F60] dark:bg-[#FFB010] dark:text-[#2B251A] dark:hover:bg-[#FFC038] min-h-11 flex items-center gap-1 active:scale-[0.98] tactile-press px-3 sm:px-3.5 rounded-xl shadow-xs text-sm font-semibold transition-all"
+            className="app-primary min-h-9 px-3.5 flex items-center gap-1.5 rounded-lg shadow-2xs text-sm font-bold tactile-press transition-all"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>{locale === 'zh-TW' ? '新增' : 'Add'}</span>
@@ -132,9 +132,9 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={onOpenAuth}
               aria-label={locale === 'zh-TW' ? '登入／註冊' : 'Sign in / Register'}
-              className="bg-[#FFF9E8] dark:bg-[#182230] border border-[#6B5B38] dark:border-[#6E8299] text-[#2B251A] dark:text-[#FFF9E8] hover:bg-[#FFF0CC] dark:hover:bg-[#212E40] min-h-11 px-3 flex items-center gap-1.5 rounded-xl text-sm font-semibold tactile-press transition-colors"
+              className="min-h-9 px-3 flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] hover:bg-[var(--app-surface-subtle)] text-sm font-semibold text-[var(--app-text)] tactile-press transition-colors"
             >
-              <Fingerprint className="w-4 h-4 text-[#17324D] dark:text-[#FFD166]" />
+              <Fingerprint className="w-4 h-4 text-[var(--app-muted)]" />
               <span>{locale === 'zh-TW' ? '登入' : 'Sign in'}</span>
             </button>
           )}

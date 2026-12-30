@@ -20,6 +20,7 @@ export function GuestStatusBanner({ signedIn, localCount, storageError, importMe
   const [expanded, setExpanded] = useState(false);
 
   if (signedIn && localCount === 0 && !importMessage) return null;
+  if (!signedIn && localCount === 0 && !storageError) return null;
 
   const showDetails = expanded || Boolean(storageError) || Boolean(importMessage) || (signedIn && localCount > 0);
 
@@ -38,9 +39,9 @@ export function GuestStatusBanner({ signedIn, localCount, storageError, importMe
           <p className="text-sm font-semibold leading-snug text-[var(--app-text)] truncate">
             {signedIn
               ? (localCount > 0
-                  ? (zh ? `試用物品尚未帶入 (${localCount})` : `${localCount} trial items waiting to import`)
+                  ? (zh ? `本機有 ${localCount} 項待帶入` : `${localCount} trial items waiting to import`)
                   : (zh ? '試用物品已帶入帳號' : 'Trial items imported'))
-              : (zh ? `試用模式 · 本機已存 ${localCount} 項自訂物品` : `Trial mode · ${localCount} saved locally`)}
+              : (zh ? `本機已暫存 ${localCount} 項物品` : `${localCount} saved locally`)}
           </p>
           {showDetails ? (
             <ChevronUp className="w-4 h-4 shrink-0 text-[var(--app-muted)]" />
@@ -76,11 +77,11 @@ export function GuestStatusBanner({ signedIn, localCount, storageError, importMe
           <p className="text-sm leading-relaxed text-[var(--app-muted)]">
             {signedIn
               ? (zh
-                  ? `本機有 ${localCount} 項自訂物品。帶入「${destination || '尚無可編輯空間'}」後會保留目前的週期、剩餘數量、備品與照片。示範物品不會帶入。`
-                  : `${localCount} custom items are stored locally. Importing to ${destination || 'an editable stock'} preserves their dates, quantities, spares and photos.`)
+                  ? `將把本機 ${localCount} 項自訂物品帶入「${destination || '尚無可編輯空間'}」。`
+                  : `Import ${localCount} local items to ${destination || 'an editable stock'}.`)
               : (zh
-                  ? '物品與操作會儲存在此瀏覽器，重新整理仍保留，但尚未同步至帳號；換裝置或清除資料無法取回。清單中的「示範」為範例資料。'
-                  : 'Changes are saved in this browser across refreshes, but not synced to an account. Demo items are examples.')}
+                  ? '目前僅儲存在此瀏覽器，登入後可跨裝置同步。'
+                  : 'Saved in this browser only. Sign in to sync across devices.')}
           </p>
           {storageError && !signedIn && (
             <div role="alert" className="mt-2.5 text-sm text-rose-700 dark:text-rose-300">

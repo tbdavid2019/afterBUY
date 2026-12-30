@@ -52,7 +52,7 @@ export const ShoppingView: React.FC<ShoppingViewProps> = ({
     setBatchLoading(true);
     try {
       await onBatchStock(restockItems.map((i) => i.id), 1);
-      setFeedback(locale === 'zh-TW' ? '✨ 所有急需備品已全部 +1 補貨！' : '✨ All restock items replenished +1!');
+      setFeedback(locale === 'zh-TW' ? '已將所有待補貨品項 +1' : 'All restock items replenished +1');
       setTimeout(() => setFeedback(null), 3000);
     } catch (err: any) {
       setFeedback(err.message || (locale === 'zh-TW' ? '批次補庫存失敗' : 'Batch replenish failed'));
@@ -65,15 +65,12 @@ export const ShoppingView: React.FC<ShoppingViewProps> = ({
   return (
     <div className="space-y-6 pt-1">
       {/* Banner */}
-      <div className="border-b border-[var(--app-border)] pb-4 flex items-end justify-between gap-3">
+      <div className="border-b border-[var(--app-border)] pb-3 flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="ui-page-title tracking-tight text-[var(--app-text)] flex items-center gap-2">
             <ShoppingBag className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span className="truncate">{locale === 'zh-TW' ? '備品庫存與採購' : 'Stock & Shopping'}</span>
+            <span className="truncate">{locale === 'zh-TW' ? '備品採購' : 'Stock & Shopping'}</span>
           </h2>
-          <p className="ui-body mt-1 text-[var(--app-muted)] max-w-xl">
-            {locale === 'zh-TW' ? '自動彙整備品低於門檻或庫存歸零的耗材，方便採購補貨。' : 'Auto aggregates consumables low on backup stock.'}
-          </p>
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
@@ -97,7 +94,7 @@ export const ShoppingView: React.FC<ShoppingViewProps> = ({
               className="app-control ui-button flex min-h-10 shrink-0 items-center gap-1.5 rounded-md border px-3 text-sm font-medium tactile-press hover:border-[var(--app-accent)]"
             >
               {copied ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-[var(--app-accent-strong)]" />}
-              <span>{copied ? (locale === 'zh-TW' ? '已複製' : 'Copied!') : (locale === 'zh-TW' ? '複製清單' : 'Copy')}</span>
+              <span>{copied ? (locale === 'zh-TW' ? '已複製' : 'Copied') : (locale === 'zh-TW' ? '複製清單' : 'Copy')}</span>
             </button>
           )}
         </div>
@@ -114,7 +111,7 @@ export const ShoppingView: React.FC<ShoppingViewProps> = ({
       <section>
         <h3 className="ui-section-title text-[var(--app-text)] mb-3 flex items-center gap-2">
           <Package className="h-4 w-4 text-[var(--app-accent-strong)]" />
-          <span>{locale === 'zh-TW' ? '急需採購補貨' : 'Restock Needed'}</span>
+          <span>{locale === 'zh-TW' ? '待補貨' : 'Restock Needed'}</span>
           <span className="inline-flex items-center rounded border px-1.5 py-0.2 bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30 tabular-nums text-xs font-semibold">
             {restockItems.length}
           </span>
@@ -123,10 +120,7 @@ export const ShoppingView: React.FC<ShoppingViewProps> = ({
         {restockItems.length === 0 ? (
           <div className="app-surface rounded-xl border p-6 text-center shadow-sm">
             <CheckCircle2 className="mx-auto mb-2 h-8 w-8 text-emerald-600 dark:text-emerald-400" />
-            <h4 className="ui-item-title text-[var(--app-text)]">{locale === 'zh-TW' ? '備品庫存充足' : 'Inventory Healthy'}</h4>
-            <p className="ui-body mt-1 text-[var(--app-muted)]">
-              {locale === 'zh-TW' ? '目前所有耗材備品均在安全數量以上。' : 'All items have sufficient backup stock.'}
-            </p>
+            <h4 className="ui-item-title text-[var(--app-text)]">{locale === 'zh-TW' ? '備品充足' : 'Inventory Healthy'}</h4>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
@@ -146,7 +140,7 @@ export const ShoppingView: React.FC<ShoppingViewProps> = ({
                         </span>
                       ) : null}
                       <span className="inline-flex items-center rounded border px-1.5 py-0.5 bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30 text-xs font-medium tabular-nums">
-                        備品: {item.backupStock} (門檻: {item.minStockAlert}{item.activeUnits && item.activeUnits > 1 ? ` · 共 ${item.backupStock + item.activeUnits}` : ''})
+                        備品 {item.backupStock} / 門檻 {item.minStockAlert}
                       </span>
                       <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-xs font-medium ${cat.bg} ${cat.color}`}>
                         {cat.label}
@@ -212,18 +206,18 @@ export const ShoppingView: React.FC<ShoppingViewProps> = ({
       {/* All Other Items Inventory */}
       <section className="pt-2">
         <h3 className="ui-section-title text-[var(--app-text)] mb-3">
-          {locale === 'zh-TW' ? '全部物品備品概況' : 'All Items Overview'}
+          {locale === 'zh-TW' ? '全部備品' : 'All Items'}
         </h3>
         <div className="app-surface border rounded-xl divide-y divide-[var(--app-border)] overflow-hidden shadow-sm">
           {items.map((item) => (
             <div key={item.id} className="min-h-12 px-4 py-2 flex items-center justify-between gap-3">
               <span className="ui-body text-[var(--app-text)] font-medium truncate flex-1 pr-2">{item.name}</span>
               <div className="flex items-center gap-2 shrink-0">
-                <span className="ui-meta text-[var(--app-muted)] flex items-center gap-1">
+                <span className="ui-meta text-[var(--app-muted)] flex items-center gap-2">
                   {item.activeUnits && item.activeUnits > 1 && (
-                    <span className="text-[var(--app-accent-strong)] font-semibold tabular-nums">{item.activeUnits}在用 ·</span>
+                    <span className="text-[var(--app-accent-strong)] font-semibold tabular-nums">{item.activeUnits} 在用</span>
                   )}
-                  <span>備品: <strong className="ui-body font-semibold text-[var(--app-text)] tabular-nums">{item.backupStock}</strong></span>
+                  <span>備品 <strong className="ui-body font-semibold text-[var(--app-text)] tabular-nums">{item.backupStock}</strong></span>
                 </span>
                 <button
                   type="button"

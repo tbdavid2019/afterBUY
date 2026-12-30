@@ -1,26 +1,16 @@
 import { Hono } from 'hono';
 import { eq, isNull } from 'drizzle-orm';
 import webpush from 'web-push';
-import { HonoEnv } from '../types.ts';
+import type { HonoEnv } from '../types.ts';
 import { requireAuth } from '../middleware/auth.ts';
 import { getDb, users, items, notificationSettings, pushSubscriptions, stocks, stockMembers } from '../db/index.ts';
 import { computeItemStatus } from '../../shared/lifecycle.ts';
-import { TrackingMode } from '../../shared/types.ts';
+import type { TrackingMode } from '../../shared/types.ts';
 import { BUSINESS_TIME_ZONE, businessDate } from '../../shared/date.ts';
 import { constantTimeEqual } from '../utils/auth.ts';
+import { buildDailyDigestEmail } from '../utils/digestEmail.ts';
 
 export const notificationsRouter = new Hono<HonoEnv>();
-
-// HTML escaping helper (SEC-05 Fixed)
-function escapeHtml(str: string): string {
-  if (!str) return '';
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
 
 function formatNotificationDays(daysRemaining: number): string {
   if (daysRemaining === 0) return '今日到期';
@@ -421,20 +411,20 @@ export async function dispatchScheduledNotifications(
           const parts: string[] = [];
           if (cycleExpiryItems.length > 0) parts.push(`${cycleExpiryItems.length} 項到期`);
           if (lowStockItems.length > 0) parts.push(`${lowStockItems.length} 項缺備品`);
-          if (lowUsageItems.length > 0) parts.push(`${lowUsageItems.length} 項用量偏低`);
+          if (lowUsageItems.length > 0) parts.push(`${lowUsageItems.length} 項將用完`);
 
-          let title = `【補貨日記】您有 ${totalUrgent} 項生活提醒（${parts.join('、')}）`;
+          let title = `補貨日記：${totalUrgent} 項待處理（${parts.join('、')}）`;
           if (totalUrgent === 1) {
-            if (cycleExpiryItems[0]) title = `【到期】[${cycleExpiryItems[0].stockName}] ${cycleExpiryItems[0].item.name} 該換了！`;
-            else if (lowStockItems[0]) title = `【缺備品】[${lowStockItems[0].stockName}] ${lowStockItems[0].item.name} 備品不足需補貨！`;
-            else if (lowUsageItems[0]) title = `【用量告急】[${lowUsageItems[0].stockName}] ${lowUsageItems[0].item.name} 即將用完！`;
+            if (cycleExpiryItems[0]) title = `${cycleExpiryItems[0].item.name} ${formatNotificationDays(cycleExpiryItems[0].daysRemaining)}`;
+            else if (lowStockItems[0]) title = `${lowStockItems[0].item.name} 備品不足（剩 ${lowStockItems[0].backupStock}）`;
+            else if (lowUsageItems[0]) title = `${lowUsageItems[0].item.name} 即將用完（剩 ${lowUsageItems[0].remainingQty} ${lowUsageItems[0].unit}）`;
           }
 
           const bodyParts: string[] = [];
-          cycleExpiryItems.slice(0, 2).forEach((i) => bodyParts.push(`⏳ ${i.item.name} (${formatNotificationDays(i.daysRemaining)})`));
-          lowStockItems.slice(0, 2).forEach((i) => bodyParts.push(`📦 ${i.item.name} (剩 ${i.backupStock} 備品)`));
-          lowUsageItems.slice(0, 2).forEach((i) => bodyParts.push(`💧 ${i.item.name} (剩 ${i.remainingQty} ${i.unit})`));
-          const body = bodyParts.join(' · ');
+          cycleExpiryItems.slice(0, 2).forEach((i) => bodyParts.push(`${i.item.name}（${formatNotificationDays(i.daysRemaining)}）`));
+          lowStockItems.slice(0, 2).forEach((i) => bodyParts.push(`${i.item.name}（備品 ${i.backupStock}）`));
+          lowUsageItems.slice(0, 2).forEach((i) => bodyParts.push(`${i.item.name}（剩 ${i.remainingQty} ${i.unit}）`));
+          const body = bodyParts.join('、');
 
           await webpush.sendNotification(
             {
@@ -458,85 +448,12 @@ export async function dispatchScheduledNotifications(
     // B. Send Email Digest
     if (emailEnabled && env.RESEND_API_KEY) {
       try {
-        const sectionsHtml: string[] = [];
-
-        if (cycleExpiryItems.length > 0) {
-          const rows = cycleExpiryItems.map((i) => `
-            <tr style="border-bottom: 1px solid #334155;">
-              <td style="padding: 10px 8px; font-weight: 600; color: #f8fafc;">
-                <span style="font-size: 11px; background: #334155; color: #FB923C; padding: 2px 6px; border-radius: 4px; margin-right: 6px;">${escapeHtml(i.stockName)}</span>
-                ${escapeHtml(i.item.name)}
-              </td>
-              <td style="padding: 10px 8px; color: ${i.daysRemaining <= 0 ? '#f43f5e' : '#f59e0b'};">
-                ${i.daysRemaining === 0 ? '🔥 今日到期' : i.daysRemaining < 0 ? `🔥 已過期 ${Math.abs(i.daysRemaining)} 天` : `⏳ 剩餘 ${i.daysRemaining} 天`}
-              </td>
-              <td style="padding: 10px 8px; color: #94a3b8;">備品: ${i.item.backupStock}</td>
-            </tr>
-          `).join('');
-
-          sectionsHtml.push(`
-            <div style="margin-bottom: 20px;">
-              <h3 style="color: #f59e0b; margin: 0 0 10px 0; font-size: 14px; font-weight: bold; border-bottom: 1px solid #334155; padding-bottom: 6px;">
-                📅 到期更換提醒 (${cycleExpiryItems.length} 項)
-              </h3>
-              <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 13px;">
-                <tbody>${rows}</tbody>
-              </table>
-            </div>
-          `);
-        }
-
-        if (lowStockItems.length > 0) {
-          const rows = lowStockItems.map((i) => `
-            <tr style="border-bottom: 1px solid #334155;">
-              <td style="padding: 10px 8px; font-weight: 600; color: #f8fafc;">
-                <span style="font-size: 11px; background: #334155; color: #38bdf8; padding: 2px 6px; border-radius: 4px; margin-right: 6px;">${escapeHtml(i.stockName)}</span>
-                ${escapeHtml(i.item.name)}
-              </td>
-              <td style="padding: 10px 8px; color: #f43f5e; font-weight: bold;">
-                現存備品: ${i.backupStock}
-              </td>
-              <td style="padding: 10px 8px; color: #94a3b8;">安全庫存門檻: ${i.minStock} (請補貨)</td>
-            </tr>
-          `).join('');
-
-          sectionsHtml.push(`
-            <div style="margin-bottom: 20px;">
-              <h3 style="color: #38bdf8; margin: 0 0 10px 0; font-size: 14px; font-weight: bold; border-bottom: 1px solid #334155; padding-bottom: 6px;">
-                📦 備品庫存提醒 (${lowStockItems.length} 項低於安全庫存)
-              </h3>
-              <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 13px;">
-                <tbody>${rows}</tbody>
-              </table>
-            </div>
-          `);
-        }
-
-        if (lowUsageItems.length > 0) {
-          const rows = lowUsageItems.map((i) => `
-            <tr style="border-bottom: 1px solid #334155;">
-              <td style="padding: 10px 8px; font-weight: 600; color: #f8fafc;">
-                <span style="font-size: 11px; background: #334155; color: #a78bfa; padding: 2px 6px; border-radius: 4px; margin-right: 6px;">${escapeHtml(i.stockName)}</span>
-                ${escapeHtml(i.item.name)}
-              </td>
-              <td style="padding: 10px 8px; color: #a78bfa; font-weight: bold;">
-                剩餘 ${i.remainingQty} ${escapeHtml(i.unit)}
-              </td>
-              <td style="padding: 10px 8px; color: #94a3b8;">預估可用: ${i.remainingDays} 天</td>
-            </tr>
-          `).join('');
-
-          sectionsHtml.push(`
-            <div style="margin-bottom: 20px;">
-              <h3 style="color: #a78bfa; margin: 0 0 10px 0; font-size: 14px; font-weight: bold; border-bottom: 1px solid #334155; padding-bottom: 6px;">
-                💧 用量快用完提醒 (${lowUsageItems.length} 項即將用罄)
-              </h3>
-              <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 13px;">
-                <tbody>${rows}</tbody>
-              </table>
-            </div>
-          `);
-        }
+        const digest = buildDailyDigestEmail({
+          cycleExpiryItems,
+          lowStockItems,
+          lowUsageItems,
+          appOrigin: env.APP_ORIGIN || 'https://afterbuy.app',
+        });
 
         await fetch('https://api.resend.com/emails', {
           method: 'POST',
@@ -547,17 +464,8 @@ export async function dispatchScheduledNotifications(
           body: JSON.stringify({
             from: env.EMAIL_FROM || '補貨日記 <notifications@vip.david888.com>',
             to: [u.email],
-            subject: `【補貨日記 晨間提醒】您有 ${totalUrgent} 項耗材、備品或用量提醒`,
-            html: `
-              <div style="font-family: sans-serif; max-width: 540px; margin: 0 auto; padding: 24px; background: #0f172a; color: #f8fafc; border-radius: 12px;">
-                <h2 style="color: #FB923C; margin-bottom: 8px;">補貨日記 晨間更換與庫存提醒</h2>
-                <p style="color: #94a3b8; font-size: 14px; margin-bottom: 20px;">早安！以下是您所屬倉庫中需要注意的耗材更換、備品不足與用量預警：</p>
-                ${sectionsHtml.join('')}
-                <div style="text-align: center; margin-top: 24px;">
-                  <a href="${env.APP_ORIGIN || 'https://afterbuy.app'}" style="display: inline-block; background: #FB923C; color: #0f172a; font-weight: bold; padding: 12px 24px; border-radius: 8px; text-decoration: none;">開啟 補貨日記 處理</a>
-                </div>
-              </div>
-            `,
+            subject: digest.subject,
+            html: digest.html,
           }),
         });
       } catch (err) {

@@ -4,6 +4,29 @@
 
 ---
 
+## 2026-12-30
+
+### Changed
+- **精簡每日摘要與驗證信件（`src/api/utils/digestEmail.ts`、`src/api/routes/notifications.ts`、`src/api/routes/auth.ts`）**：
+  - 將每日摘要改以表格欄位（`品項 / 狀態 / 備品`、`品項 / 現有 / 門檻`、`品項 / 剩餘 / 可用`）呈現，消除逐列重複的「剩餘」「預估可用」前綴標籤。
+  - 當待處理項目屬於單一空間時，僅於摘要副標題顯示一次空間名稱；多空間時才於品項下方附註空間。
+  - 精簡信件主旨、按鈕文案與 Web Push 通知內容，移除表情符號與冗餘問候語。
+- **精簡共用狀態標籤與全站 UI 文案**：
+  - 更新 `formatRemainingDaysText`（`src/shared/lifecycle.ts`）消耗品數量估算文案為 `剩 X 顆（約 Y 天）`，移除 `·` 分隔符。
+  - 精簡 `ItemCard`、`DashboardView`、`ShoppingView`、`TimelineView`、表單與彈窗（`ItemModal`、`StockSettingsModal`、`StockSwitcher`、`AuthModal`、`BatchPhotoModal`、`HistoryModal`、`VersionNoticeModal`）及 `GuestStatusBanner` / `Header` 的重複統計與輔助說明文案。
+  - 僅於「全部倉庫」檢視且存在 2 個以上倉庫時，才在物品卡片與新增表單顯示所屬倉庫名稱，避免單一倉庫時每張卡片重複出現預設倉庫名；同步統一「開新備品」按鈕與多語字典字串。
+  - 重構主介面與清單架構（`Header`、`Navbar`、`DashboardView`、`ItemCard`、`index.css`）：採用企業級中性工作區配色（淺色 `#F6F7F9`/`#FFFFFF`、深色 `#0D1117`/`#161B22` 搭配 `#E5E7EB`/`#30363D` 分界線）與 3 階統一字體尺度（`16px`/`14px`/`12px`）；桌面版列表改採 5 欄對齊式表格（品項與規格｜狀態｜週期與進度｜備品｜操作），多處使用展開改為縮排子列並提供一鍵「換新」。
+  - 合併 `SettingsView` 通知與提前提醒的重複卡片設定，精簡 API 金鑰與 WebCal 區塊排版。
+
+### Fixed
+- **全站彈窗與抽屜補齊 `Escape` 鍵關閉支援**：為 `AuthModal`、`StockSwitcher`、`BatchPhotoModal`、`SettingsView` API 金鑰彈窗、`DashboardView` 篩選抽屜與 `ItemCard` 選單補齊 `Esc` 關閉機制；修正 `ItemModal` 改用 `useDialog` capture 階段監聽並避免展開「更多欄位」誤觸發未儲存警示而阻擋 `Esc` 跳離。
+
+### Removed
+- **移除設定頁裝飾性與預告性質區塊（`src/client/views/SettingsView.tsx`）**：移除「主題色票預覽 / WCAG AAA 徽章」展示與「Phase 2 VIP SMS 即將推出」預告卡片。
+- **移除全站無意義裝飾與冗餘元素**：清理多餘 `·` 子彈點分隔符、展開卡片內重複的進度環與百分比文案，以及未觸發或重複的提示段落。
+
+---
+
 ## 2026-12-23
 
 ### Added

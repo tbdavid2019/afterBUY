@@ -328,13 +328,13 @@ export function formatRemainingDaysText(
 ): { text: string; color: string; badge: string; dot: string } {
   const daysUntilStart = quantityMeta?.daysUntilStart ?? 0;
   const hasRemainingQty = quantityMeta?.remainingQuantity !== null && quantityMeta?.remainingQuantity !== undefined;
-  const qtyPrefix = hasRemainingQty
-    ? `約剩 ${quantityMeta.remainingQuantity} ${quantityMeta.quantityUnit || '個'} · `
+  const qtyText = hasRemainingQty
+    ? `${quantityMeta.remainingQuantity} ${quantityMeta.quantityUnit || '個'}`
     : '';
 
   if (daysUntilStart > 0) {
     return {
-      text: `${qtyPrefix}距啟用 ${daysUntilStart} 天`,
+      text: hasRemainingQty ? `${qtyText}（距啟用 ${daysUntilStart} 天）` : `距啟用 ${daysUntilStart} 天`,
       color: 'text-[#17324D] dark:text-[#FFD166] font-semibold',
       badge: 'bg-[#17324D]/10 text-[#17324D] border-[#17324D]/25 dark:bg-[#FFD166]/15 dark:text-[#FFD166] dark:border-[#FFD166]/30',
       dot: 'bg-[#17324D] dark:bg-[#FFD166]',
@@ -369,7 +369,7 @@ export function formatRemainingDaysText(
   if (remainingDays < 0) {
     const days = Math.abs(remainingDays);
     return {
-      text: qtyPrefix ? `${qtyPrefix}已用盡` : `已過期 ${days} 天`,
+      text: hasRemainingQty ? `剩 ${qtyText}（已過期）` : `已過期 ${days} 天`,
       color: 'text-rose-700 dark:text-rose-400 font-semibold',
       badge: 'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60',
       dot: 'bg-rose-500',
@@ -377,7 +377,7 @@ export function formatRemainingDaysText(
   }
   if (remainingDays === 0) {
     return {
-      text: qtyPrefix ? `${qtyPrefix}今日預計用盡！` : '今天該換！',
+      text: hasRemainingQty ? `剩 ${qtyText}（今日用盡）` : '今天該換',
       color: 'text-[#A9471D] dark:text-amber-300 font-bold',
       badge: 'bg-[#A9471D]/12 text-[#A9471D] border-[#A9471D]/30 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60 font-semibold',
       dot: 'bg-[#A9471D] dark:bg-amber-400',
@@ -385,14 +385,14 @@ export function formatRemainingDaysText(
   }
   if (remainingDays <= 7) {
     return {
-      text: `${qtyPrefix}剩餘 ${remainingDays} 天`,
+      text: hasRemainingQty ? `剩 ${qtyText}（約 ${remainingDays} 天）` : `剩餘 ${remainingDays} 天`,
       color: 'text-[#A9471D] dark:text-amber-300 font-semibold',
       badge: 'bg-[#A9471D]/12 text-[#A9471D] border-[#A9471D]/30 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60',
       dot: 'bg-[#A9471D] dark:bg-amber-400',
     };
   }
   return {
-    text: `${qtyPrefix}剩餘 ${remainingDays} 天`,
+    text: hasRemainingQty ? `剩 ${qtyText}（約 ${remainingDays} 天）` : `剩餘 ${remainingDays} 天`,
     color: 'text-emerald-700 dark:text-emerald-400',
     badge: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60',
     dot: 'bg-emerald-500',

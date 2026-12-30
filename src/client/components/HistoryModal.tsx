@@ -59,7 +59,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ item, onClose }) => 
             </div>
             <div className="min-w-0">
               <h2 id="history-modal-title" className="ui-section-title text-[var(--app-text)] truncate">{item.name}</h2>
-              <p className="ui-meta text-[var(--app-muted)]">更換與庫存扣減履歷</p>
+              <p className="ui-meta text-[var(--app-muted)]">更換紀錄</p>
             </div>
           </div>
           <button
@@ -80,8 +80,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ item, onClose }) => 
             </div>
           ) : isGuestItem ? (
             <div className="text-center py-10 text-[var(--app-muted)] ui-body">
-              <p>試用／示範物品不會保存雲端更換履歷。</p>
-              <p className="ui-meta mt-1 text-[var(--app-muted-low)]">登入帳號後，每次「今天已換」與備品扣減都會完整紀錄。</p>
+              <p>試用物品不保存雲端紀錄，登入後開始紀錄。</p>
             </div>
           ) : errorMessage ? (
             <div role="alert" className="rounded-xl border border-rose-300/60 bg-rose-50 dark:bg-rose-950/40 p-4 text-sm text-rose-700 dark:text-rose-300 flex items-start gap-2">
@@ -90,8 +89,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ item, onClose }) => 
             </div>
           ) : historyList.length === 0 ? (
             <div className="text-center py-10 text-[var(--app-muted)] ui-body">
-              <p>目前尚無更換紀錄。</p>
-              <p className="ui-meta mt-1 text-[var(--app-muted-low)]">點擊卡片上的「今天已換」即可記錄更換歷程！</p>
+              <p>尚無更換紀錄</p>
             </div>
           ) : (
             historyList.map((record) => (

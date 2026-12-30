@@ -8,9 +8,7 @@ import {
   Edit2,
   Clock,
   Moon,
-  Sparkles,
   ShoppingBag,
-  Filter,
 } from 'lucide-react';
 import { ItemResponse } from '../../shared/types.ts';
 import { CATEGORIES } from '../utils/category.ts';
@@ -311,9 +309,6 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
                           NT$ {currentMonthPurchaseCost.toLocaleString()}
                         </span>
                       )}
-                      {currentMonthPurchaseCost > 0 && currentMonthEstimatedDueCost > 0 && (
-                        <span className="text-[var(--app-border)] font-bold">·</span>
-                      )}
                       {currentMonthEstimatedDueCost > 0 && (
                         <span className="text-lg sm:text-2xl font-black text-[var(--app-accent-strong)] tabular-nums">
                           <span className="text-xs font-bold text-[var(--app-muted)] mr-1">{locale === 'zh-TW' ? '預估' : 'Est.'}</span>
@@ -347,7 +342,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
                       : 'text-[var(--app-muted)] hover:text-[var(--app-text)]'
                   }`}
                 >
-                  🔄 {locale === 'zh-TW' ? `待更換 (${dueEventsInCurrentMonth.length})` : `Due (${dueEventsInCurrentMonth.length})`}
+                  {locale === 'zh-TW' ? `待更換 (${dueEventsInCurrentMonth.length})` : `Due (${dueEventsInCurrentMonth.length})`}
                 </button>
                 <button
                   type="button"
@@ -358,7 +353,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
                       : 'text-[var(--app-muted)] hover:text-[var(--app-text)]'
                   }`}
                 >
-                  🛍️ {locale === 'zh-TW' ? `購買啟用 (${startEventsInCurrentMonth.length})` : `Purchased (${startEventsInCurrentMonth.length})`}
+                  {locale === 'zh-TW' ? `購買啟用 (${startEventsInCurrentMonth.length})` : `Purchased (${startEventsInCurrentMonth.length})`}
                 </button>
               </div>
             </div>
@@ -513,15 +508,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
               </div>
               <span className="text-sm font-bold text-[var(--app-muted)] tabular-nums">
                 {selectedDayEvents.length}{' '}
-                {locale === 'zh-TW' ? '項記錄' : 'items'}
+                {locale === 'zh-TW' ? '項' : 'items'}
               </span>
             </div>
 
             {selectedDayEvents.length === 0 ? (
-              <div className="py-8 text-center text-[var(--app-muted)] text-sm sm:text-base">
-                <Sparkles className="w-7 h-7 mx-auto mb-2 text-[var(--app-muted-low)]" />
+              <div className="py-6 text-center text-[var(--app-muted)] text-sm">
                 <p className="font-medium">
-                  {locale === 'zh-TW' ? '本日生活安好，沒有需更換的排程耗材或購買記錄。' : 'No items scheduled or purchased on this day.'}
+                  {locale === 'zh-TW' ? '本日無排程項目' : 'No items on this day.'}
                 </p>
               </div>
             ) : (
@@ -556,33 +550,20 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
                                    : (locale === 'zh-TW' ? '購買啟用' : 'Purchased')}
                               </span>
                             </div>
-                            <div className="flex flex-wrap items-center gap-2 mt-1 text-sm text-[var(--app-muted)]">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-sm text-[var(--app-muted)]">
                               <span className="font-semibold">{categoryMeta.label}</span>
-                              <span>·</span>
                               <span>備品 <span className="font-bold tabular-nums text-[var(--app-text)]">{item.backupStock}</span></span>
                               {item.price != null && item.price > 0 && (
-                                <>
-                                  <span>·</span>
-                                  <span className="font-bold text-[#17324D] dark:text-[#FFD166] tabular-nums">
-                                    NT$ {item.price.toLocaleString()}
-                                  </span>
-                                </>
+                                <span className="font-bold text-[#17324D] dark:text-[#FFD166] tabular-nums">
+                                  NT$ {item.price.toLocaleString()}
+                                </span>
                               )}
                               {item.cycleDays ? (
-                                <>
-                                  <span>·</span>
-                                  <span>每 {item.cycleDays} 天更換</span>
-                                </>
+                                <span>每 {item.cycleDays} 天更換</span>
                               ) : item.paoMonths ? (
-                                <>
-                                  <span>·</span>
-                                  <span>開封保存 {item.paoMonths} 個月</span>
-                                </>
+                                <span>開封保存 {item.paoMonths} 個月</span>
                               ) : item.warrantyDate ? (
-                                <>
-                                  <span>·</span>
-                                  <span>保固至 {item.warrantyDate}</span>
-                                </>
+                                <span>保固至 {item.warrantyDate}</span>
                               ) : null}
                             </div>
                           </div>
@@ -634,17 +615,13 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
                               {statusInfo.text}
                             </span>
                           </div>
-                          <div className="flex flex-wrap items-center gap-2 mt-1 text-sm text-[var(--app-muted)]">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-sm text-[var(--app-muted)]">
                             <span className="font-semibold">{categoryMeta.label}</span>
-                            <span>·</span>
                             <span>備品 <span className="font-bold tabular-nums text-[var(--app-text)]">{item.backupStock}</span></span>
                             {item.price != null && item.price > 0 && (
-                              <>
-                                <span>·</span>
-                                <span className="font-bold text-[var(--app-muted)] tabular-nums">
-                                  預估 NT$ {item.price.toLocaleString()}
-                                </span>
-                              </>
+                              <span className="font-bold text-[var(--app-muted)] tabular-nums">
+                                預估 NT$ {item.price.toLocaleString()}
+                              </span>
                             )}
                           </div>
                         </div>
@@ -705,7 +682,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
                   : 'text-[var(--app-muted)] hover:text-[var(--app-text)]'
               }`}
             >
-              🔄 {locale === 'zh-TW' ? `待更換 (${allEvents.filter((e) => e.type === 'due').length})` : `Due (${allEvents.filter((e) => e.type === 'due').length})`}
+              {locale === 'zh-TW' ? `待更換 (${allEvents.filter((e) => e.type === 'due').length})` : `Due (${allEvents.filter((e) => e.type === 'due').length})`}
             </button>
             <button
               type="button"
@@ -716,7 +693,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
                   : 'text-[var(--app-muted)] hover:text-[var(--app-text)]'
               }`}
             >
-              🛍️ {locale === 'zh-TW' ? `購買啟用 (${allEvents.filter((e) => e.type === 'start').length})` : `Purchased (${allEvents.filter((e) => e.type === 'start').length})`}
+              {locale === 'zh-TW' ? `購買啟用 (${allEvents.filter((e) => e.type === 'start').length})` : `Purchased (${allEvents.filter((e) => e.type === 'start').length})`}
             </button>
           </div>
 
@@ -724,11 +701,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
             <div className="rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface)] p-8 text-center shadow-xs">
               <CalendarIcon className="mx-auto mb-2 h-8 w-8 text-[var(--app-accent-strong)]" />
               <h3 className="text-base sm:text-lg font-bold text-[var(--app-text)]">
-                {locale === 'zh-TW' ? '目前沒有符合條件的項目' : 'No items match current filter'}
+                {locale === 'zh-TW' ? '沒有符合條件的項目' : 'No matching items'}
               </h3>
-              <p className="text-sm text-[var(--app-muted)] mx-auto mt-1 max-w-xs font-medium">
-                {locale === 'zh-TW' ? '您可以切換上方篩選條件，或在物品庫中新增耗材。' : 'Try switching filter options or track new items.'}
-              </p>
             </div>
           ) : (
             <div className="relative space-y-3.5 pl-6 before:absolute before:bottom-2 before:left-2.5 before:top-2 before:w-px before:bg-[var(--app-border)]">
@@ -755,7 +729,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
                             <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--app-muted)]">
                               <span className="flex items-center gap-1 font-bold text-[#17324D] dark:text-[#FFD166] tabular-nums">
                                 <ShoppingBag className="h-4 w-4" />
-                                {item.isStored ? (locale === 'zh-TW' ? '備品購入' : 'Stored') : (locale === 'zh-TW' ? '購買啟用' : 'Purchased')} · {ev.date}
+                                {item.isStored ? (locale === 'zh-TW' ? '備品購入' : 'Stored') : (locale === 'zh-TW' ? '購買啟用' : 'Purchased')} {ev.date}
                               </span>
                               <span className="inline-flex items-center gap-1 rounded-md border border-[#17324D]/25 dark:border-[#FFD166]/30 bg-[#17324D]/10 text-[#17324D] dark:bg-[#FFD166]/15 dark:text-[#FFD166] px-2 py-0.5 text-xs font-bold">
                                 {item.isStored ? (locale === 'zh-TW' ? '庫存中' : 'In stock') : (locale === 'zh-TW' ? '啟用中' : 'Active')}
@@ -764,25 +738,18 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
                             <h3 className="mt-1.5 text-base sm:text-lg font-bold text-[var(--app-text)] truncate">
                               {item.name}
                             </h3>
-                            <p className="mt-1 text-sm text-[var(--app-muted)] flex flex-wrap items-center gap-2 font-medium">
+                            <p className="mt-1 text-sm text-[var(--app-muted)] flex flex-wrap items-center gap-x-3 gap-y-0.5 font-medium">
                               <span>{category.label}</span>
-                              <span>·</span>
                               <span>
                                 備品 <span className="tabular-nums font-bold text-[var(--app-text)]">{item.backupStock}</span>
                               </span>
                               {item.price != null && item.price > 0 && (
-                                <>
-                                  <span>·</span>
-                                  <span className="font-bold text-[#17324D] dark:text-[#FFD166] tabular-nums">
-                                    NT$ {item.price.toLocaleString()}
-                                  </span>
-                                </>
+                                <span className="font-bold text-[#17324D] dark:text-[#FFD166] tabular-nums">
+                                  NT$ {item.price.toLocaleString()}
+                                </span>
                               )}
                               {item.cycleDays ? (
-                                <>
-                                  <span>·</span>
-                                  <span>每 {item.cycleDays} 天更換</span>
-                                </>
+                                <span>每 {item.cycleDays} 天更換</span>
                               ) : null}
                             </p>
                           </button>
@@ -840,7 +807,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
                           <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--app-muted)]">
                             <span className="flex items-center gap-1 font-bold text-[var(--app-accent-strong)] tabular-nums">
                               <Clock className="h-4 w-4" />
-                              {dateLabel} · {ev.date}
+                              {dateLabel} {ev.date}
                             </span>
                             <span className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-xs font-bold ${statusInfo.badge}`}>
                               <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.dot || 'bg-current'}`} />
@@ -850,9 +817,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ items, onReplace, on
                           <h3 className="mt-1.5 text-base sm:text-lg font-bold text-[var(--app-text)] truncate">
                             {item.name}
                           </h3>
-                          <p className="mt-1 text-sm text-[var(--app-muted)] flex items-center gap-2 font-medium">
+                          <p className="mt-1 text-sm text-[var(--app-muted)] flex flex-wrap items-center gap-x-3 gap-y-0.5 font-medium">
                             <span>{category.label}</span>
-                            <span>·</span>
                             <span>
                               備品 <span className="tabular-nums font-bold text-[var(--app-text)]">{item.backupStock}</span>
                             </span>

@@ -136,15 +136,15 @@ authRouter.post('/otp/send', async (c) => {
         body: JSON.stringify({
           from: c.env.EMAIL_FROM || '補貨日記 <notifications@vip.david888.com>',
           to: [normalizedEmail],
-          subject: `【補貨日記】您的登入驗證碼為 ${otp}`,
+          subject: `【補貨日記】登入驗證碼 ${otp}`,
           html: `
-            <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; background: #0f172a; color: #f8fafc; border-radius: 12px;">
-              <h2 style="color: #FB923C; margin-bottom: 12px;">補貨日記 · After Buy</h2>
-              <p style="font-size: 15px; line-height: 1.6; color: #94a3b8;">您好！請使用以下 6 位數驗證碼登入您的帳戶（10分鐘內有效）：</p>
-              <div style="text-align: center; margin: 24px 0;">
-                <span style="display: inline-block; font-size: 32px; font-weight: bold; letter-spacing: 6px; color: #FB923C; background: #1e293b; padding: 12px 24px; border-radius: 8px; border: 1px solid #334155;">${otp}</span>
+            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang TC', sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; background: #182230; color: #FFF9E8; border-radius: 14px; border: 1px solid #2E3F54;">
+              <h2 style="color: #FFB010; margin: 0 0 8px 0; font-size: 18px;">補貨日記</h2>
+              <p style="font-size: 14px; line-height: 1.6; color: #D0C4A8; margin: 0 0 20px 0;">登入驗證碼（10 分鐘內有效）：</p>
+              <div style="text-align: center; margin: 20px 0;">
+                <span style="display: inline-block; font-size: 32px; font-weight: 700; letter-spacing: 6px; color: #FFB010; background: #111822; padding: 12px 24px; border-radius: 10px; border: 1px solid #2E3F54;">${otp}</span>
               </div>
-              <p style="font-size: 13px; color: #64748b;">若非您本人操作，請忽略此信件。</p>
+              <p style="font-size: 12px; color: #94a3b8; margin: 0;">若非本人操作請忽略。</p>
             </div>
           `,
         }),

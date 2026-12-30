@@ -18,6 +18,7 @@ import { useTranslation } from '../i18n/index.tsx';
 import { api } from '../api.ts';
 import { StockIcon, STOCK_ICON_LIST } from './StockIcon.tsx';
 import { useImeGuard } from '../utils/ime.ts';
+import { useDialog } from '../hooks/useDialog.ts';
 
 interface StockSwitcherProps {
   currentStockId: string;
@@ -52,6 +53,13 @@ export const StockSwitcher: React.FC<StockSwitcherProps> = ({
   const [joinCode, setJoinCode] = useState('');
   const [joinLoading, setJoinLoading] = useState(false);
   const [joinError, setJoinError] = useState('');
+  const { containerRef } = useDialog({
+    isOpen,
+    onClose: () => {
+      setMode('list');
+      setIsOpen(false);
+    },
+  });
 
   const activeStock = currentStockId === 'all' ? null : stocks.find((s) => s.id === currentStockId);
 
@@ -127,9 +135,16 @@ export const StockSwitcher: React.FC<StockSwitcherProps> = ({
   const modalContent = isOpen && (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm modal-backdrop-animate"
-      onClick={() => setIsOpen(false)}
+      onClick={() => {
+        setMode('list');
+        setIsOpen(false);
+      }}
     >
       <div
+        ref={containerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('switchStock')}
         onClick={(e) => e.stopPropagation()}
         className="app-surface border border-[var(--app-border)] rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col w-full sm:max-w-md max-h-[85dvh] sheet-content-animate sm:modal-content-animate pb-safe"
       >
@@ -152,7 +167,10 @@ export const StockSwitcher: React.FC<StockSwitcherProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => setIsOpen(false)}
+            onClick={() => {
+              setMode('list');
+              setIsOpen(false);
+            }}
             aria-label="Close"
             className="app-control ui-button min-h-11 min-w-11 -mr-2 rounded-xl border hover:border-[var(--app-accent)] flex items-center justify-center transition-colors shrink-0"
           >
@@ -182,13 +200,9 @@ export const StockSwitcher: React.FC<StockSwitcherProps> = ({
                     <Boxes className="w-5 h-5" />
                   </div>
                   <div>
-                    <div className="ui-item-title text-[var(--app-text)] flex items-center gap-2">
-                      <span>{t('allStocks')}</span>
-                      <span className="ui-badge px-2 py-0.5 rounded border border-[var(--app-border)] bg-[var(--app-surface-subtle)] text-[var(--app-muted)] text-xs font-semibold">
-                        {locale === 'zh-TW' ? '總覽' : 'All'}
-                      </span>
+                    <div className="ui-item-title text-[var(--app-text)]">
+                      {t('allStocks')}
                     </div>
-                    <p className="ui-meta text-[var(--app-muted)] mt-0.5">{t('allStocksDesc')}</p>
                   </div>
                 </div>
                 {currentStockId === 'all' && (
@@ -198,7 +212,7 @@ export const StockSwitcher: React.FC<StockSwitcherProps> = ({
 
               <div className="pt-2 pb-1 flex items-center justify-between text-sm font-bold text-[var(--app-text)] px-1">
                 <span>{t('myStocks')}</span>
-                <span className="ui-meta font-semibold text-[var(--app-muted)]">{stocks.length} 個倉庫</span>
+                {stocks.length > 1 && <span className="ui-meta font-semibold text-[var(--app-muted)]">{stocks.length} 個</span>}
               </div>
 
               {/* Stock List */}
@@ -237,17 +251,21 @@ export const StockSwitcher: React.FC<StockSwitcherProps> = ({
                               {roleMeta.label}
                             </span>
                           </div>
-                          <div className="text-sm text-[var(--app-muted)] flex items-center gap-2.5 mt-0.5">
-                            {stock.description && (
-                              <span className="truncate max-w-[150px] ui-meta text-[var(--app-muted-low)]">
-                                {stock.description}
-                              </span>
-                            )}
-                            <span className="flex items-center gap-1 ui-meta text-[var(--app-muted)] shrink-0 font-medium">
-                              <Users className="w-3.5 h-3.5 opacity-70" />
-                              <span>{stock.memberCount || 1} 位成員</span>
-                            </span>
-                          </div>
+                          {(stock.description || (stock.memberCount || 1) > 1) && (
+                            <div className="text-sm text-[var(--app-muted)] flex items-center gap-2.5 mt-0.5">
+                              {stock.description && (
+                                <span className="truncate max-w-[150px] ui-meta text-[var(--app-muted-low)]">
+                                  {stock.description}
+                                </span>
+                              )}
+                              {(stock.memberCount || 1) > 1 && (
+                                <span className="flex items-center gap-1 ui-meta text-[var(--app-muted)] shrink-0 font-medium">
+                                  <Users className="w-3.5 h-3.5 opacity-70" />
+                                  <span>{stock.memberCount} 位成員</span>
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </button>
 
@@ -351,7 +369,7 @@ export const StockSwitcher: React.FC<StockSwitcherProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder={locale === 'zh-TW' ? '例：甜蜜的家、電子工作室、露營裝備' : 'e.g., Sweet Home, Workshop'}
+                  placeholder={locale === 'zh-TW' ? '例：家裡、工作室、露營裝備' : 'e.g., Home, Workshop'}
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   className="w-full bg-[var(--app-bg)] border border-[var(--app-border)] rounded-xl px-3.5 py-3 ui-body text-[var(--app-text)] focus:outline-none focus:border-[var(--app-accent)] placeholder:text-[var(--app-muted-low)]"
@@ -461,15 +479,13 @@ export const StockSwitcher: React.FC<StockSwitcherProps> = ({
             setIsOpen(true);
           }}
           aria-label={t('switchStock')}
-          className="group inline-flex items-center gap-2 px-2 py-1 -ml-1 rounded-xl text-[#2B251A] dark:text-[#FFF9E8] hover:bg-black/5 dark:hover:bg-white/10 transition-all tactile-press focus:outline-none focus-visible:ring-2 focus-visible:ring-[#17324D] dark:focus-visible:ring-[#FFB010]"
+          className="group inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-subtle)]/60 text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)] transition-all tactile-press focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-accent)]"
         >
-          <span className="flex items-center justify-center w-7 h-7 rounded-lg bg-[#FFF9E8] text-[#17324D] dark:bg-[#182230] dark:text-[#FFD166] border border-[#17324D]/20 dark:border-[#FFD166]/30 shrink-0 shadow-2xs">
-            <StockIcon icon={activeStock ? activeStock.icon : 'all'} className="w-4 h-4" />
-          </span>
-          <span className="text-base sm:text-lg font-bold tracking-tight max-w-[130px] sm:max-w-[220px] truncate text-[#2B251A] dark:text-[#FFF9E8]">
+          <StockIcon icon={activeStock ? activeStock.icon : 'all'} className="w-4 h-4 text-[var(--app-accent-strong)] shrink-0" />
+          <span className="text-sm sm:text-base font-semibold tracking-tight max-w-[130px] sm:max-w-[200px] truncate text-[var(--app-text)]">
             {activeStock ? activeStock.name : t('allStocks')}
           </span>
-          <ChevronDown className="w-4 h-4 text-[#2B251A]/70 group-hover:text-[#2B251A] dark:text-[#FFF9E8]/70 dark:group-hover:text-[#FFF9E8] transition-transform duration-200 group-hover:translate-y-0.5 shrink-0" />
+          <ChevronDown className="w-4 h-4 text-[var(--app-muted)] group-hover:text-[var(--app-text)] transition-transform duration-200 shrink-0" />
         </button>
       ) : (
         <button

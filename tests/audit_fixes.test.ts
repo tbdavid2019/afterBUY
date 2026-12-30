@@ -8,13 +8,14 @@ import {
   verifySessionToken,
 } from '../src/api/utils/auth.ts';
 import { isValidBusinessDate, parseBusinessDate } from '../src/shared/date.ts';
-import { addBusinessMonths, parseActiveUnitsData } from '../src/shared/lifecycle.ts';
+import { addBusinessMonths, formatRemainingDaysText, parseActiveUnitsData } from '../src/shared/lifecycle.ts';
 import {
   applyUnitReplacement,
   getAccessibleItemsForUser,
   normalizeActiveUnitsPayload,
   runAtomicBatch,
 } from '../src/api/services/itemsService.ts';
+import { buildDailyDigestEmail } from '../src/api/utils/digestEmail.ts';
 import { CATEGORIES, ITEM_PRESETS } from '../src/shared/presets.ts';
 
 describe('Security, Date & Service Audit Fixes', () => {
@@ -143,5 +144,40 @@ describe('Security, Date & Service Audit Fixes', () => {
     assert.equal(remote?.defaultActiveUnits, 3);
     const carTire = ITEM_PRESETS.find((p) => p.id === 'car-tire');
     assert.equal(carTire?.category, 'vehicle');
+  });
+
+  it('builds concise daily digest emails without repeated row labels or filler copy', () => {
+    const singleStock = buildDailyDigestEmail({
+      cycleExpiryItems: [{ item: { name: '舌苔刷', backupStock: 12 }, daysRemaining: 0, stockName: '甜蜜的家' }],
+      lowStockItems: [],
+      lowUsageItems: [
+        { item: { name: '抽取式衛生紙 (120抽/包)', }, remainingQty: 0, remainingDays: 0, stockName: '甜蜜的家', unit: '抽' },
+        { item: { name: '懸掛式抽取衛生紙 (250抽)' }, remainingQty: 0, remainingDays: 0, stockName: '甜蜜的家', unit: '抽' },
+      ],
+    });
+    assert.equal(singleStock.subject, '【補貨日記】今日 3 項待處理');
+    assert.equal(singleStock.html.includes('預估可用'), false);
+    assert.equal(singleStock.html.includes('早安！'), false);
+    assert.equal(singleStock.html.includes('<th>品項</th>') || singleStock.html.includes('>品項</th>'), true);
+    // Single stock appears once in summary header instead of repeated per row
+    assert.equal(singleStock.html.match(/甜蜜的家/g)?.length, 1);
+
+    // Multi-stock shows stock subtitle per item and escapes HTML
+    const multiStock = buildDailyDigestEmail({
+      cycleExpiryItems: [{ item: { name: '<script>x</script>', backupStock: 1 }, daysRemaining: -2, stockName: '倉庫A' }],
+      lowStockItems: [{ item: { name: '濾芯' }, backupStock: 0, minStock: 1, stockName: '倉庫B' }],
+      lowUsageItems: [],
+    });
+    assert.equal(multiStock.html.includes('<script>'), false);
+    assert.equal(multiStock.html.includes('&lt;script&gt;x&lt;/script&gt;'), true);
+    assert.equal(multiStock.html.includes('倉庫A'), true);
+    assert.equal(multiStock.html.includes('倉庫B'), true);
+    assert.equal(multiStock.html.includes('逾期 2 天'), true);
+  });
+
+  it('formats quantity status without duplicate 剩 wording or bullet dots', () => {
+    const res = formatRemainingDaysText(14, 'healthy', { remainingQuantity: 28, quantityUnit: '顆' });
+    assert.equal(res.text, '剩 28 顆（約 14 天）');
+    assert.equal(res.text.includes('·'), false);
   });
 });

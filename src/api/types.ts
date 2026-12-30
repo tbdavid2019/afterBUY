@@ -1,4 +1,4 @@
-import { UserSession } from '../shared/types.ts';
+import type { UserSession } from '../shared/types.ts';
 import type { ApiKey } from './db/schema.ts';
 
 export interface Bindings {

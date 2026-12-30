@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   RotateCcw,
   Plus,
@@ -38,6 +38,7 @@ interface ItemCardProps {
   onToggleSelect?: (id: string) => void;
   viewMode?: 'grid' | 'list';
   isCompact?: boolean;
+  showStockName?: boolean;
 }
 
 export const ItemCard: React.FC<ItemCardProps> = ({
@@ -55,9 +56,23 @@ export const ItemCard: React.FC<ItemCardProps> = ({
   onToggleSelect,
   viewMode = 'list',
   isCompact = false,
+  showStockName = false,
 }) => {
   const [showMenu, setShowMenu] = useState(false);
   const [showSnoozeMenu, setShowSnoozeMenu] = useState(false);
+
+  useEffect(() => {
+    if (!showMenu && !showSnoozeMenu) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setShowMenu(false);
+        setShowSnoozeMenu(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [showMenu, showSnoozeMenu]);
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [expandedDetails, setExpandedDetails] = useState(false);
   const lastUnitContextMenu = useRef<{ id: string; at: number } | null>(null);
@@ -134,82 +149,57 @@ export const ItemCard: React.FC<ItemCardProps> = ({
 
   const renderActiveUnit = (unit: ActiveUnitInstance, compact = false) => {
     const remainingDays = unit.remainingDays ?? 0;
-    const isOpen = selectedUnitId === unit.id;
     const remainingText = remainingDays < 0
       ? `已逾期 ${Math.abs(remainingDays)} 天`
       : remainingDays === 0 ? '今日該換' : `剩 ${remainingDays} 天`;
-    const statusClass = remainingDays < 0
-      ? 'text-rose-700 dark:text-rose-300'
+    const dotClass = remainingDays < 0
+      ? 'bg-rose-500'
       : remainingDays <= 7
-        ? 'text-amber-700 dark:text-amber-300'
+        ? 'bg-amber-500'
+        : 'bg-emerald-500';
+    const statusClass = remainingDays < 0
+      ? 'text-rose-600 dark:text-rose-400'
+      : remainingDays <= 7
+        ? 'text-[#A9471D] dark:text-amber-300'
         : 'text-emerald-700 dark:text-emerald-300';
 
     return (
-      <div key={unit.id} className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-subtle)]/70">
+      <div
+        key={unit.id}
+        className={`flex items-center justify-between gap-3 ${
+          compact
+            ? 'rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-subtle)]/50 px-2.5 py-2'
+            : 'px-4 py-2.5 md:pl-14 hover:bg-[var(--app-surface-subtle)]/50 transition-colors'
+        }`}
+      >
+        <div className="min-w-0 flex items-center gap-2.5">
+          <span className={`h-2 w-2 rounded-full shrink-0 ${dotClass}`} />
+          <div className="min-w-0">
+            <div className="text-sm font-medium text-[var(--app-text)] truncate">{unit.label}</div>
+            <div className="text-xs text-[var(--app-muted)] tabular-nums flex flex-wrap items-center gap-x-2">
+              <span className={`font-semibold ${statusClass}`}>{remainingText}</span>
+              <span>已用 {unit.elapsedDays ?? 0} 天</span>
+              {!compact && <span>{unit.startDate} 啟用</span>}
+            </div>
+          </div>
+        </div>
         <button
           type="button"
           disabled={busy}
-          aria-expanded={isOpen}
-          aria-label={`使用處 ${unit.label}，${remainingText}，查看換新操作`}
           onClick={(event) => {
             event.stopPropagation();
-            if (lastUnitContextMenu.current?.id === unit.id && Date.now() - lastUnitContextMenu.current.at < 700) {
-              lastUnitContextMenu.current = null;
-              return;
-            }
-            setSelectedUnitId(isOpen ? null : unit.id);
+            void runAction(() => onReplace(item.id, unit.id), `已換新【${unit.label}】`);
           }}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            lastUnitContextMenu.current = { id: unit.id, at: Date.now() };
-            setSelectedUnitId(unit.id);
-          }}
-          className={`w-full min-h-14 text-left flex items-start gap-2.5 rounded-xl p-2.5 hover:bg-[var(--app-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-accent)] disabled:opacity-60 ${compact ? 'sm:p-2' : ''}`}
+          className="shrink-0 px-2.5 py-1 text-xs font-semibold rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] hover:border-[var(--app-accent)] hover:bg-[var(--app-accent-soft)] text-[var(--app-text)] disabled:opacity-60 tactile-press"
         >
-          <CircularProgressRing
-            percentage={unit.percentageRemaining ?? 100}
-            healthStatus={unit.healthStatus}
-            size={compact ? 32 : 36}
-            strokeWidth={3}
-            showText={false}
-            ariaLabel={`${unit.label} 剩餘比例`}
-          />
-          <span className="min-w-0 flex-1">
-            <span className="flex items-start gap-1 text-xs sm:text-sm font-bold text-[var(--app-text)]">
-              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--app-muted)]" />
-              <span className="min-w-0 break-words">{unit.label}</span>
-            </span>
-            <span className="mt-0.5 block text-xs font-semibold">
-              <span className={statusClass}>{remainingText}</span>
-              <span className="text-[var(--app-muted)]"> · 已用 {unit.elapsedDays ?? 0} 天</span>
-            </span>
-            <span className="mt-0.5 block text-xs text-[var(--app-muted)] tabular-nums">{unit.startDate} 啟用</span>
-          </span>
+          換新
         </button>
-        {isOpen && (
-          <div className="flex items-center justify-end gap-2 px-2.5 pb-2.5">
-            <button type="button" onClick={(event) => { event.stopPropagation(); setSelectedUnitId(null); }} className="min-h-10 px-3 text-xs font-semibold text-slate-600 dark:text-slate-300">取消</button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={(event) => {
-                event.stopPropagation();
-                setSelectedUnitId(null);
-                void runAction(() => onReplace(item.id, unit.id), `已換新【${unit.label}】！備品扣減 1`);
-              }}
-              className="app-primary min-h-10 rounded-lg px-3 text-xs font-bold disabled:opacity-60"
-            >
-              確認換新此處
-            </button>
-          </div>
-        )}
       </div>
     );
   };
 
   // -------------------------------------------------------------
-  // GRID VIEW (2-Column Portrait Card with Hero Metric)
+  // GRID VIEW (Uniform Card Grid)
   // -------------------------------------------------------------
   if (viewMode === 'grid') {
     return (
@@ -218,35 +208,16 @@ export const ItemCard: React.FC<ItemCardProps> = ({
         style={swipeStyle}
         data-swipe-surface="item"
         onClick={selectable ? () => onToggleSelect?.(item.id) : undefined}
-        className={`relative rounded-2xl border p-3.5 sm:p-5 flex flex-col justify-between transition-all duration-200 ${
+        className={`relative rounded-xl border overflow-hidden flex flex-col justify-between transition-all duration-200 ${
           isSelected
             ? 'bg-[var(--app-surface)] border-[var(--app-accent)] ring-2 ring-[var(--app-accent)]/30 shadow-md'
-            : 'bg-[var(--app-surface)] border-[var(--app-border)] hover:border-[var(--app-border)] shadow-xs hover:shadow-md'
+            : 'bg-[var(--app-surface)] border-[var(--app-border)] shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md'
         } ${selectable ? 'cursor-pointer select-none' : ''}`}
       >
         {swipeHint}
-        {/* Top: Thumbnail + Tag + More Menu */}
-        <div className="flex items-center justify-between gap-1.5 min-w-0">
-          {!dateOnly && !isStored ? (
-            <div className="relative inline-flex items-center justify-center shrink-0">
-              <CircularProgressRing
-                percentage={item.percentageRemaining ?? 100}
-                healthStatus={item.healthStatus}
-                size={40}
-                strokeWidth={2.75}
-                ariaLabel={`${item.name} 剩餘比例`}
-              >
-                <ItemBrandBadge
-                  name={item.name}
-                  category={item.category}
-                  imageUrl={item.imageUrl}
-                  specModel={item.specModel}
-                  size="sm"
-                  shape="circle"
-                />
-              </CircularProgressRing>
-            </div>
-          ) : (
+        <div className="p-3.5 sm:p-4 flex-1 flex flex-col">
+          {/* Top: Thumbnail + Tag + More Menu */}
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
             <ItemBrandBadge
               name={item.name}
               category={item.category}
@@ -254,93 +225,89 @@ export const ItemCard: React.FC<ItemCardProps> = ({
               specModel={item.specModel}
               size="sm"
             />
-          )}
 
-          <div className="flex items-center gap-1 min-w-0 shrink-0">
-            <span className="text-xs font-semibold text-[var(--app-muted)] bg-[var(--app-surface-subtle)] px-2 py-0.5 rounded-md border border-[var(--app-border)] truncate max-w-[78px] sm:max-w-[110px]">
-              {frequencyTag}
-            </span>
-            <div className="relative shrink-0">
-              <button
-                type="button"
-                aria-label={`更多操作`}
-                onClick={(e) => { e.stopPropagation(); setShowMenu(!showMenu); }}
-                className="w-7 h-7 -mr-1 flex items-center justify-center rounded-lg text-[var(--app-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]"
-              >
-                <MoreVertical className="w-4 h-4" />
-              </button>
-              {showMenu && (
-                <>
-                  <button aria-label="關閉" className="fixed inset-0 z-20 cursor-default" onClick={() => setShowMenu(false)} />
-                  <div className="absolute right-0 top-8 z-30 w-40 overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] py-1.5 shadow-lg popover-animate text-sm font-medium">
-                    <button type="button" onClick={(e) => { e.stopPropagation(); setShowMenu(false); onEdit(item); }} className="flex w-full items-center gap-2.5 px-3.5 py-2 text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]"><Edit2 className="w-4 h-4" />編輯內容</button>
-                    <button type="button" onClick={(e) => { e.stopPropagation(); setShowMenu(false); onViewHistory(item); }} className="flex w-full items-center gap-2.5 px-3.5 py-2 text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]"><History className="w-4 h-4 text-blue-500" />更換記錄</button>
-                    <button type="button" onClick={(e) => { e.stopPropagation(); setShowMenu(false); void runAction(() => onDelete(item.id)); }} className="flex w-full items-center gap-2.5 px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"><Trash2 className="w-4 h-4" />刪除物品</button>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Item Title */}
-        <div className="mt-2.5 min-w-0">
-          <h3 className="text-[15px] sm:text-base font-bold text-[var(--app-text)] leading-snug tracking-tight truncate" title={item.name}>
-            {item.name}
-          </h3>
-          {DEMO_ITEM_IDS.has(item.id) && <span className="text-xs text-[var(--app-muted)]">示範</span>}
-          {item.location && (
-            <p className="flex items-center gap-1 text-xs text-[var(--app-muted)] mt-0.5 truncate">
-              <MapPin className="w-3 h-3 shrink-0" />
-              <span className="truncate">{item.location}</span>
-            </p>
-          )}
-        </div>
-
-        {/* Unified Compact Metric Display (Strict 3-Tier Typography: 15px Title / 13-14px Status / 12px Meta) */}
-        <div className="mt-2.5 my-auto">
-          {isStored ? (
-            <div className="flex items-center justify-between gap-1 text-xs">
-              <span className="text-[13px] sm:text-sm font-bold text-[var(--app-text)] whitespace-nowrap">未拆封</span>
-              <span className="text-xs font-medium text-[var(--app-muted)] truncate">拆封後起算</span>
-            </div>
-          ) : isQuantityMode ? (
-            <div className="space-y-1">
-              <div className="flex items-baseline justify-between gap-1">
-                <span className="text-[13px] sm:text-sm font-bold text-[var(--app-text)] whitespace-nowrap tabular-nums">
-                  現存 {item.remainingQuantity ?? 0} {item.quantityUnit || '顆'}
-                </span>
-                <span className="text-xs font-semibold text-[var(--app-muted)] whitespace-nowrap tabular-nums">
-                  約剩 {item.remainingDays} 天
-                </span>
+            <div className="flex items-center gap-1 min-w-0 shrink-0">
+              <span className="text-xs font-medium text-[var(--app-muted)] bg-[var(--app-surface-subtle)] px-2 py-0.5 rounded-md border border-[var(--app-border-subtle)] truncate max-w-[92px] sm:max-w-[120px]">
+                {frequencyTag}
+              </span>
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  aria-label="更多操作"
+                  onClick={(e) => { e.stopPropagation(); setShowMenu(!showMenu); }}
+                  className="w-7 h-7 -mr-1 flex items-center justify-center rounded-lg text-[var(--app-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]"
+                >
+                  <MoreVertical className="w-4 h-4" />
+                </button>
+                {showMenu && (
+                  <>
+                    <button aria-label="關閉" className="fixed inset-0 z-20 cursor-default" onClick={() => setShowMenu(false)} />
+                    <div className="absolute right-0 top-8 z-30 w-40 overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] py-1.5 shadow-lg popover-animate text-sm font-medium">
+                      <button type="button" onClick={(e) => { e.stopPropagation(); setShowMenu(false); onEdit(item); }} className="flex w-full items-center gap-2.5 px-3.5 py-2 text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]"><Edit2 className="w-4 h-4" />編輯內容</button>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); setShowMenu(false); onViewHistory(item); }} className="flex w-full items-center gap-2.5 px-3.5 py-2 text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]"><History className="w-4 h-4 text-blue-500" />更換記錄</button>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); setShowMenu(false); void runAction(() => onDelete(item.id)); }} className="flex w-full items-center gap-2.5 px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"><Trash2 className="w-4 h-4" />刪除物品</button>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
-          ) : dateOnly ? (
-            <div className="space-y-1">
+          </div>
+
+          {/* Item Title */}
+          <div className="mt-2.5 min-w-0">
+            <h3 className="text-base font-bold text-[var(--app-text)] leading-snug tracking-tight line-clamp-2" title={item.name}>
+              {item.name}
+            </h3>
+            {(DEMO_ITEM_IDS.has(item.id) || item.location) && (
+              <div className="flex items-center gap-2 text-xs text-[var(--app-muted)] mt-1 truncate">
+                {DEMO_ITEM_IDS.has(item.id) && <span>示範</span>}
+                {item.location && (
+                  <span className="flex items-center gap-1 truncate">
+                    <MapPin className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{item.location}</span>
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Unified Metric Display */}
+          <div className="mt-auto pt-3 border-t border-[var(--app-border)]">
+            {isStored ? (
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-sm font-semibold text-[var(--app-text)] whitespace-nowrap">未拆封</span>
+                <span className="text-xs text-[var(--app-muted)] truncate">啟用後起算</span>
+              </div>
+            ) : isQuantityMode ? (
               <div className="flex items-baseline justify-between gap-1">
-                <span className={`text-[13px] sm:text-sm font-bold whitespace-nowrap tabular-nums ${item.remainingDays < 0 ? 'text-rose-700 dark:text-rose-400' : item.remainingDays <= 30 ? 'text-[#A9471D] dark:text-amber-300' : 'text-[var(--app-text)]'}`}>
+                <span className="text-sm font-semibold text-[var(--app-text)] whitespace-nowrap tabular-nums">
+                  剩 {item.remainingQuantity ?? 0} {item.quantityUnit || '顆'}
+                </span>
+                <span className="text-xs font-medium text-[var(--app-muted)] whitespace-nowrap tabular-nums">
+                  約 {item.remainingDays} 天
+                </span>
+              </div>
+            ) : dateOnly ? (
+              <div className="flex items-baseline justify-between gap-1">
+                <span className={`text-sm font-semibold whitespace-nowrap tabular-nums ${item.remainingDays < 0 ? 'text-rose-700 dark:text-rose-400' : item.remainingDays <= 30 ? 'text-[#A9471D] dark:text-amber-300' : 'text-[var(--app-text)]'}`}>
                   {item.remainingDays < 0 ? `逾期 ${Math.abs(item.remainingDays)} 天` : `剩餘 ${item.remainingDays} 天`}
                 </span>
-                <span className="text-xs font-semibold text-[var(--app-muted)] whitespace-nowrap tabular-nums">
+                <span className="text-xs font-medium text-[var(--app-muted)] whitespace-nowrap tabular-nums">
                   {item.nextDueDate.slice(5)}
                 </span>
               </div>
-            </div>
-          ) : item.daysUntilStart && item.daysUntilStart > 0 ? (
-            <div className="space-y-1">
+            ) : item.daysUntilStart && item.daysUntilStart > 0 ? (
               <div className="flex items-baseline justify-between gap-1">
-                <span className="text-[13px] sm:text-sm font-bold text-[#17324D] dark:text-[#FFD166] whitespace-nowrap tabular-nums">
+                <span className="text-sm font-semibold text-[#17324D] dark:text-[#FFD166] whitespace-nowrap tabular-nums">
                   距啟用 {item.daysUntilStart} 天
                 </span>
-                <span className="text-xs font-semibold text-[var(--app-muted)] whitespace-nowrap tabular-nums">
+                <span className="text-xs font-medium text-[var(--app-muted)] whitespace-nowrap tabular-nums">
                   {item.startDate.slice(5)} 起
                 </span>
               </div>
-            </div>
-          ) : (
-            <div className="space-y-1">
+            ) : (
               <div className="flex items-baseline justify-between gap-1">
-                <span className={`text-[13px] sm:text-sm font-bold whitespace-nowrap tabular-nums ${
+                <span className={`text-sm font-semibold whitespace-nowrap tabular-nums ${
                   item.healthStatus === 'overdue'
                     ? 'text-rose-600 dark:text-rose-400'
                     : item.healthStatus === 'due_soon'
@@ -353,44 +320,49 @@ export const ItemCard: React.FC<ItemCardProps> = ({
                       ? '今天該換'
                       : `剩餘 ${item.remainingDays} 天`}
                 </span>
-                <span className="text-xs font-semibold text-[var(--app-muted)] whitespace-nowrap tabular-nums">
+                <span className="text-xs font-medium text-[var(--app-muted)] whitespace-nowrap tabular-nums">
                   已用 {item.elapsedDays ?? 0} 天
                 </span>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Slim Progress Bar */}
-          {!dateOnly && !isStored && (
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--app-surface-subtle)] ring-1 ring-inset ring-[var(--app-border)]">
-              <div className={`h-full rounded-full transition-[width] duration-300 ${progressColor}`} style={{ width: `${Math.max(0, Math.min(100, item.percentageRemaining ?? 100))}%` }} />
-            </div>
-          )}
-        </div>
+            {/* Slim Progress Bar */}
+            {!dateOnly && !isStored && (
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--app-surface-subtle)]">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-300 ${progressColor}`}
+                  style={{
+                    width: item.healthStatus === 'overdue'
+                      ? '100%'
+                      : `${Math.max(6, Math.min(100, item.percentageRemaining ?? 100))}%`,
+                  }}
+                />
+              </div>
+            )}
+          </div>
 
-        {/* Multi-Unit List in Grid View */}
-        {hasMultiUnits && !isStored && !dateOnly && (
-          <div className="mt-2.5 pt-2 border-t border-[var(--app-border)] space-y-1.5">
-            {isCompact && !expandedDetails ? (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setExpandedDetails(true);
-                }}
-                className="w-full flex items-center justify-between text-xs py-1 px-2 rounded-lg bg-[var(--app-surface-subtle)] text-[var(--app-muted)] hover:text-[var(--app-text)] font-semibold transition-colors min-w-0"
-              >
-                <span className="truncate">
-                  <strong className="text-[var(--app-accent-strong)]">{activeUnitsList.length} 處：</strong>
-                  {activeUnitsList.map((u) => u.label).join('、')}
-                </span>
-                <span className="text-xs text-[var(--app-accent-strong)] shrink-0 ml-1">▼</span>
-              </button>
-            ) : (
-              <>
-                <div className="text-xs font-bold text-[var(--app-muted)] flex items-center justify-between">
-                  <span>使用處 ({activeUnitsList.length})</span>
-                  <div className="flex items-center gap-1">
+          {/* Multi-Unit List in Grid View */}
+          {hasMultiUnits && !isStored && !dateOnly && (
+            <div className="mt-2.5 pt-2 border-t border-[var(--app-border-subtle)] space-y-1.5">
+              {isCompact && !expandedDetails ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpandedDetails(true);
+                  }}
+                  className="w-full flex items-center justify-between text-xs py-1 px-2 rounded-lg bg-[var(--app-surface-subtle)] text-[var(--app-muted)] hover:text-[var(--app-text)] font-medium transition-colors min-w-0"
+                >
+                  <span className="truncate">
+                    <strong className="text-[var(--app-accent-strong)]">{activeUnitsList.length} 處：</strong>
+                    {activeUnitsList.map((u) => u.label).join('、')}
+                  </span>
+                  <span className="text-xs text-[var(--app-accent-strong)] shrink-0 ml-1">▼</span>
+                </button>
+              ) : (
+                <>
+                  <div className="text-xs font-semibold text-[var(--app-muted)] flex items-center justify-between">
+                    <span>使用位置 ({activeUnitsList.length})</span>
                     {isCompact && (
                       <button
                         type="button"
@@ -399,29 +371,28 @@ export const ItemCard: React.FC<ItemCardProps> = ({
                           e.stopPropagation();
                           setExpandedDetails(false);
                         }}
-                        className="text-xs font-bold text-[var(--app-accent-strong)] px-1.5 py-0.5 rounded hover:underline"
+                        className="text-xs font-semibold text-[var(--app-accent-strong)] px-1.5 py-0.5 rounded hover:underline"
                       >
                         收合 ▲
                       </button>
                     )}
                   </div>
-                </div>
-                {activeUnitsList.map((unit) => renderActiveUnit(unit, true))}
-              </>
-            )}
-          </div>
-        )}
+                  {activeUnitsList.map((unit) => renderActiveUnit(unit, true))}
+                </>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Bottom: Stock Count & Quick Action */}
-        <div className="mt-3 pt-2.5 border-t border-[var(--app-border)] flex items-center justify-between gap-1.5">
-          <div className="flex items-center text-xs text-[var(--app-muted)] font-semibold whitespace-nowrap shrink-0">
+        <div className="px-3.5 sm:px-4 py-2.5 bg-[var(--app-surface-subtle)]/50 border-t border-[var(--app-border)] flex items-center justify-between gap-1.5">
+          <div className="flex items-center text-xs text-[var(--app-muted)] font-medium whitespace-nowrap shrink-0">
             <span>備品</span>
-            <span className={`ml-1 text-sm font-extrabold tabular-nums ${item.backupStock === 0 ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--app-text)]'}`}>
+            <span className={`ml-1 text-sm font-bold tabular-nums ${item.backupStock === 0 ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--app-text)]'}`}>
               {item.backupStock}
             </span>
           </div>
 
-          {/* Action CTA */}
           {isStored ? (
             <button
               type="button"
@@ -436,7 +407,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onEdit(item); }}
-              className="px-2.5 py-1.5 text-xs font-bold rounded-lg border border-[var(--app-border)] text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)] tactile-press whitespace-nowrap shrink-0"
+              className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)] tactile-press whitespace-nowrap shrink-0"
             >
               編輯
             </button>
@@ -449,7 +420,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
                 void runAction(() => onReplace(item.id), '已開啟新備品');
               }}
               className="app-primary px-2.5 py-1.5 text-xs font-bold rounded-lg shadow-2xs tactile-press flex items-center gap-1 whitespace-nowrap shrink-0"
-              title={hasMultiUnits ? `目前 ${item.activeUnits} 處在用。可針對上方各處個別換新，或在此換新最急處` : '開新瓶：已用完，重設滿容量並扣減備品庫存'}
+              title={hasMultiUnits ? `目前 ${item.activeUnits} 處在用。可針對上方各處個別換新，或在此換新最急處` : '開新備品：已用完，重設滿容量並扣減備品庫存'}
             >
               <RotateCcw className="w-3.5 h-3.5 shrink-0" />
               <span>開新</span>
@@ -472,452 +443,422 @@ export const ItemCard: React.FC<ItemCardProps> = ({
   }
 
   // -------------------------------------------------------------
-  // LIST VIEW (1-Column Detailed Card)
+  // LIST VIEW (Enterprise Column-Aligned Row + Responsive Mobile Row)
   // -------------------------------------------------------------
+  const shortStatusText = isStored
+    ? '未拆封'
+    : dateOnly
+      ? (item.remainingDays < 0 ? `過期 ${Math.abs(item.remainingDays)} 天` : `剩 ${item.remainingDays} 天`)
+      : item.daysUntilStart && item.daysUntilStart > 0
+        ? `${item.daysUntilStart} 天後啟用`
+        : isQuantityMode
+          ? ((item.remainingQuantity ?? 0) <= 0
+              ? '已用盡'
+              : `剩 ${item.remainingQuantity} ${item.quantityUnit || '顆'}`)
+          : item.healthStatus === 'overdue'
+            ? `逾期 ${Math.abs(item.remainingDays)} 天`
+            : item.remainingDays === 0
+              ? '今天該換'
+              : `剩 ${item.remainingDays} 天`;
+
+  const schedulePrimary = isStored
+    ? '啟用後起算'
+    : dateOnly
+      ? item.nextDueDate
+      : item.nextDueDate;
+
+  const scheduleSecondary = isStored
+    ? '備品庫存中'
+    : dateOnly
+      ? (item.trackingMode === 'warranty' ? '原廠保固' : '有效期限')
+      : isQuantityMode
+        ? `剩 ${item.remainingQuantity ?? 0}/${item.initialQuantity || 60} ${item.quantityUnit || '顆'}（日 ${item.dailyUsage || 1}）`
+        : item.trackingMode === 'pao'
+          ? `已用 ${item.elapsedDays} 天（開封 ${item.paoMonths || 6} 月）`
+          : `已用 ${item.elapsedDays} / ${item.cycleDays || 90} 天`;
+
+  const primaryActionLabel = isStored
+    ? '開始使用'
+    : dateOnly
+      ? '編輯日期'
+      : isQuantityMode
+        ? '開新備品'
+        : hasMultiUnits
+          ? '換新最急處'
+          : '今天已換';
+
+  const handlePrimaryAction = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    if (isStored) {
+      if (onStartUsing) void runAction(() => onStartUsing(item.id), '已開始使用');
+      return;
+    }
+    if (dateOnly) {
+      onEdit(item);
+      return;
+    }
+    if (isQuantityMode) {
+      void runAction(() => onReplace(item.id), '已開啟新備品');
+      return;
+    }
+    void runAction(() => onReplace(item.id), '耗材已完成更換');
+  };
+
+  const renderOverflowMenu = (align: 'top' | 'bottom' = 'top') => (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        aria-label={`開啟 ${item.name} 的更多操作`}
+        aria-expanded={showMenu}
+        onClick={(event) => { event.stopPropagation(); setShowMenu((open) => !open); }}
+        className="w-8 h-8 flex items-center justify-center rounded-lg text-[var(--app-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)] transition-colors"
+      >
+        <MoreVertical className="h-4 w-4" />
+      </button>
+      {showMenu && (
+        <>
+          <button aria-label="關閉選單" className="fixed inset-0 z-20 cursor-default" onClick={() => setShowMenu(false)} />
+          <div
+            className={`absolute right-0 ${align === 'bottom' ? 'bottom-9' : 'top-9'} z-30 w-44 overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] py-1.5 shadow-lg popover-animate text-sm font-medium`}
+            style={{ '--transform-origin': align === 'bottom' ? 'bottom right' : 'top right' } as React.CSSProperties}
+          >
+            {isQuantityMode && !isStored && onConsume && (item.remainingQuantity ?? 1) > 0 && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setShowMenu(false);
+                  void runAction(() => onConsume(item.id, item.dailyUsage || 1), `已手動扣減 ${item.dailyUsage || 1} ${item.quantityUnit || '顆'}`);
+                }}
+                className="flex min-h-9 w-full items-center gap-2.5 px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]"
+              >
+                <Minus className="h-4 w-4 text-[var(--app-muted)]" />
+                <span>手動扣減 {item.dailyUsage || 1} {item.quantityUnit || '顆'}</span>
+              </button>
+            )}
+            {!isStored && !dateOnly && (item.healthStatus === 'overdue' || item.healthStatus === 'due_soon') && onSnooze && (
+              <>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setShowMenu(false);
+                    void runAction(() => onSnooze(item.id, 3), '提醒已延後 3 天');
+                  }}
+                  className="flex min-h-9 w-full items-center gap-2.5 px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]"
+                >
+                  <Moon className="h-4 w-4 text-[var(--app-muted)]" />
+                  <span>延後 3 天</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setShowMenu(false);
+                    void runAction(() => onSnooze(item.id, 7), '提醒已延後 7 天');
+                  }}
+                  className="flex min-h-9 w-full items-center gap-2.5 px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]"
+                >
+                  <Moon className="h-4 w-4 text-[var(--app-muted)]" />
+                  <span>延後 7 天</span>
+                </button>
+              </>
+            )}
+            {((isQuantityMode && !isStored && onConsume && (item.remainingQuantity ?? 1) > 0) || (!isStored && !dateOnly && (item.healthStatus === 'overdue' || item.healthStatus === 'due_soon') && onSnooze)) && (
+              <div className="my-1 border-t border-[var(--app-border-subtle)]" />
+            )}
+            <button type="button" onClick={(event) => { event.stopPropagation(); setShowMenu(false); onEdit(item); }} className="flex min-h-9 w-full items-center gap-2.5 px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]"><Edit2 className="h-4 w-4 text-[var(--app-muted)]" />編輯內容</button>
+            <button type="button" onClick={(event) => { event.stopPropagation(); setShowMenu(false); onViewHistory(item); }} className="flex min-h-9 w-full items-center gap-2.5 px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]"><History className="h-4 w-4 text-blue-500" />更換記錄</button>
+            <div className="my-1 border-t border-[var(--app-border-subtle)]" />
+            <button type="button" onClick={(event) => { event.stopPropagation(); setShowMenu(false); void runAction(() => onDelete(item.id)); }} className="flex min-h-9 w-full items-center gap-2.5 px-3.5 text-left text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"><Trash2 className="h-4 w-4" />刪除物品</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+
   return (
     <article
       {...swipe.handlers}
       style={swipeStyle}
       data-swipe-surface="item"
       onClick={selectable ? () => onToggleSelect?.(item.id) : undefined}
-      className={`relative rounded-2xl border p-4 sm:p-5 transition-all duration-200 ${
+      className={`relative transition-colors ${
         isSelected
-          ? 'bg-[var(--app-surface)] border-[var(--app-accent)] ring-2 ring-[var(--app-accent)]/30 shadow-md'
-          : 'bg-[var(--app-surface)] border-[var(--app-border)] hover:border-[var(--app-border)] shadow-xs hover:shadow-md'
+          ? 'bg-[var(--app-accent-soft)]/50'
+          : 'bg-[var(--app-surface)] hover:bg-[var(--app-surface-subtle)]/35'
       } ${selectable ? 'cursor-pointer select-none' : ''}`}
     >
       {swipeHint}
-      {/* Top Header Row: Category, Status dot badge, Location, Overflow Menu */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+
+      {/* Desktop Enterprise Table Row */}
+      <div className="hidden md:grid md:grid-cols-[minmax(0,2.2fr)_140px_190px_124px_156px] items-center gap-3 px-4 py-3">
+        {/* Col 1: Identity & Specs */}
+        <div className="min-w-0 flex items-center gap-3">
           {selectable && (
             <button
               type="button"
               aria-label={isSelected ? '取消選取' : '選取物品'}
               onClick={(event) => { event.stopPropagation(); onToggleSelect?.(item.id); }}
-              className={`min-h-8 min-w-8 flex items-center justify-center rounded-lg ${isSelected ? 'text-[var(--app-accent-strong)]' : 'text-[var(--app-muted)]'}`}
+              className="shrink-0"
             >
-              <span className={`w-4 h-4 rounded-md border flex items-center justify-center ${isSelected ? 'app-primary border-transparent' : 'border-[var(--app-border)]'}`}>
+              <span className={`w-4 h-4 rounded flex items-center justify-center border ${isSelected ? 'app-primary border-transparent' : 'border-[var(--app-border)]'}`}>
                 {isSelected && <Check className="w-3 h-3" />}
               </span>
             </button>
           )}
-          <span className="inline-flex items-center px-3 py-1 rounded-lg text-xs sm:text-sm font-bold bg-[var(--app-surface-subtle)] text-[var(--app-text)] border border-[var(--app-border)]">
-            {categoryMeta.label}
-          </span>
-          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs sm:text-sm font-bold border ${statusInfo.badge}`}>
-            <span className={`h-2 w-2 rounded-full ${statusInfo.dot || 'bg-current'}`} />
-            {statusInfo.text}
-          </span>
-          {item.location && (
-            <span className="inline-flex items-center gap-1 text-sm font-medium text-[var(--app-muted)]">
-              <MapPin className="h-4 w-4 text-[var(--app-muted-low)]" />
-              <span>備品存放：{item.location}</span>
-            </span>
-          )}
-        </div>
-
-        <div className="relative shrink-0">
-          <button
-            type="button"
-            aria-label={`開啟 ${item.name} 的更多操作`}
-            aria-expanded={showMenu}
-            onClick={(event) => { event.stopPropagation(); setShowMenu((open) => !open); }}
-            className="w-9 h-9 flex items-center justify-center rounded-xl text-[var(--app-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)] transition-colors"
-          >
-            <MoreVertical className="h-4.5 w-4.5" />
-          </button>
-          {showMenu && (
-            <>
-              <button aria-label="關閉選單" className="fixed inset-0 z-20 cursor-default" onClick={() => setShowMenu(false)} />
-              <div
-                className="absolute right-0 top-10 z-30 w-44 overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] py-1.5 shadow-lg popover-animate text-sm font-medium"
-                style={{ '--transform-origin': 'top right' } as React.CSSProperties}
-              >
-                <button type="button" onClick={(event) => { event.stopPropagation(); setShowMenu(false); onEdit(item); }} className="flex min-h-10 w-full items-center gap-2.5 px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]"><Edit2 className="h-4 w-4 text-[var(--app-muted)]" />編輯內容</button>
-                <button type="button" onClick={(event) => { event.stopPropagation(); setShowMenu(false); onViewHistory(item); }} className="flex min-h-10 w-full items-center gap-2.5 px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]"><History className="h-4 w-4 text-blue-500" />更換記錄</button>
-                <div className="my-1 border-t border-[var(--app-border)]" />
-                <button type="button" onClick={(event) => { event.stopPropagation(); setShowMenu(false); void runAction(() => onDelete(item.id)); }} className="flex min-h-10 w-full items-center gap-2.5 px-3.5 text-left text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"><Trash2 className="h-4 w-4" />刪除物品</button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Middle Row: Avatar & Title & Hero Metrics */}
-      <div className="mt-3.5 flex items-start gap-3">
-        {!dateOnly && !isStored ? (
-          <div className="relative inline-flex items-center justify-center shrink-0">
-            <CircularProgressRing
-              percentage={item.percentageRemaining ?? 100}
-              healthStatus={item.healthStatus}
-              size={48}
-              strokeWidth={3}
-              ariaLabel={`${item.name} 剩餘比例`}
-            >
-              <ItemBrandBadge
-                name={item.name}
-                category={item.category}
-                imageUrl={item.imageUrl}
-                specModel={item.specModel}
-                size="md"
-                shape="circle"
-              />
-            </CircularProgressRing>
-          </div>
-        ) : (
           <ItemBrandBadge
             name={item.name}
             category={item.category}
             imageUrl={item.imageUrl}
             specModel={item.specModel}
-            size="md"
+            size="sm"
           />
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between gap-2">
-            <h3 className="text-base font-bold text-[var(--app-text)] leading-snug tracking-tight truncate">{item.name}</h3>
-            {!isStored && !dateOnly && (
-              item.daysUntilStart && item.daysUntilStart > 0 ? (
-                <div className="text-right shrink-0 whitespace-nowrap">
-                  <span className="text-sm font-bold text-[#17324D] dark:text-[#FFD166]">
-                    距啟用 <span className="font-black tabular-nums">{item.daysUntilStart}</span> 天
-                  </span>
-                  <div className="text-xs text-[var(--app-muted)] font-medium tabular-nums">
-                    {item.startDate} 啟用
-                  </div>
-                </div>
-              ) : (
-                <div className="text-right shrink-0 whitespace-nowrap">
-                  <span className="text-sm font-bold text-[var(--app-muted)]">
-                    已用 <span className="font-black tabular-nums text-[var(--app-text)]">{item.elapsedDays}</span> 天
-                  </span>
-                  <div className="text-xs text-[var(--app-muted)] font-medium tabular-nums">
-                    {item.startDate} 啟用
-                  </div>
-                </div>
-              )
-            )}
-          </div>
-          {DEMO_ITEM_IDS.has(item.id) && <span className="ui-meta text-[var(--app-muted)]">示範</span>}
-          <div className="text-xs text-[var(--app-muted)] mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-medium">
-            {item.stockName && <span className="truncate">{item.stockName}</span>}
-            {item.specModel && <span className="truncate">型號: {item.specModel}</span>}
-            {isQuantityMode && (
-              <span className="tabular-nums font-semibold text-emerald-700 dark:text-emerald-300">
-                每日 {item.dailyUsage || 1} {item.quantityUnit || '顆'} · 單瓶 {item.initialQuantity || 60}
-              </span>
-            )}
-            {item.price !== null && item.price !== undefined && <span className="tabular-nums font-semibold">NT$ {item.price.toLocaleString()}</span>}
-          </div>
-        </div>
-      </div>
-
-      {/* Lifecycle Status: Clean Inline Row */}
-      {isStored ? (
-        <div className="mt-3 flex items-center gap-2 text-xs text-[var(--app-muted)] font-medium">
-          <Package className="h-4 w-4 shrink-0 text-[var(--app-muted-low)]" />
-          <span>未拆封備品 · 開始使用後才會計算更換週期</span>
-        </div>
-      ) : isCompact && !expandedDetails ? (
-        <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-[var(--app-muted)]">
-          <span className="flex items-center gap-1.5 font-semibold truncate min-w-0">
-            <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--app-muted)]" />
-            <span className="truncate">{dateOnly ? (item.trackingMode === 'warranty' ? '保固至' : '有效期限') : isQuantityMode ? '預計用盡日' : '下次更換'} · <strong className="text-[var(--app-text)] tabular-nums">{item.nextDueDate}</strong></span>
-            {item.healthStatus === 'snoozed' && item.snoozeUntil && (
-              <span className="text-[#17324D] dark:text-sky-300 font-bold shrink-0">(延至 {item.snoozeUntil})</span>
-            )}
-          </span>
-          {!hasMultiUnits && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setExpandedDetails(true);
-              }}
-              className="text-xs text-[var(--app-accent-strong)] font-bold shrink-0 hover:underline whitespace-nowrap"
-            >
-              詳細 ▼
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="mt-3 p-3 rounded-2xl bg-[var(--app-surface-subtle)]/70 border border-[var(--app-border)] flex items-center justify-between gap-3">
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex items-center justify-between gap-1.5 text-xs sm:text-sm text-[var(--app-text)] font-semibold">
-              <span className="flex items-center gap-1.5 truncate">
-                <Clock className="h-4 w-4 shrink-0 text-[var(--app-muted)]" />
-                <span>{dateOnly ? (item.trackingMode === 'warranty' ? '保固至' : '有效期限') : isQuantityMode ? '預計用盡日' : '下次更換'} · {item.nextDueDate}</span>
-              </span>
-              {isCompact && !hasMultiUnits && (
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <h3 className="text-base font-bold text-[var(--app-text)] leading-snug truncate" title={item.name}>
+                {item.name}
+              </h3>
+              {DEMO_ITEM_IDS.has(item.id) && (
+                <span className="shrink-0 px-1.5 py-0.5 rounded bg-[var(--app-surface-subtle)] text-xs font-medium text-[var(--app-muted)]">
+                  示範
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-[var(--app-muted)]">
+              <span className="font-medium">{categoryMeta.label}</span>
+              {showStockName && item.stockName && (
+                <span className="truncate max-w-[110px]">{item.stockName}</span>
+              )}
+              {item.location && (
+                <span className="inline-flex items-center gap-1 truncate max-w-[120px]">
+                  <MapPin className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{item.location}</span>
+                </span>
+              )}
+              {item.specModel && <span className="truncate max-w-[180px]">{item.specModel}</span>}
+              {item.price !== null && item.price !== undefined && (
+                <span className="tabular-nums font-medium">NT$ {item.price.toLocaleString()}</span>
+              )}
+              {hasMultiUnits && !isStored && !dateOnly && (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setExpandedDetails(false);
+                    setExpandedDetails((v) => !v);
                   }}
-                  className="text-xs text-[var(--app-accent-strong)] font-bold shrink-0 hover:underline whitespace-nowrap"
+                  className="inline-flex items-center gap-1 font-semibold text-[var(--app-accent-strong)] hover:underline"
                 >
-                  收合 ▲
+                  <span>{activeUnitsList.length} 處使用中</span>
+                  <span>{expandedDetails ? '▲' : '▼'}</span>
                 </button>
               )}
             </div>
-            {!dateOnly && (
-              <div className="text-xs font-medium text-[var(--app-muted)] flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
-                <span>
-                  已耗用 <strong className="text-[var(--app-text)]">{100 - (item.percentageRemaining ?? 100)}%</strong>
-                  {isQuantityMode && item.initialQuantity && (
-                    <span className="text-xs text-[var(--app-muted)] ml-0.5">
-                      (約 {Math.max(0, Math.round((Number(item.initialQuantity) - Number(item.remainingQuantity ?? item.initialQuantity)) * 10) / 10)} {item.quantityUnit || '顆'})
-                    </span>
-                  )}
-                </span>
-                <span>·</span>
-                <span>
-                  剩餘 <strong className="text-emerald-700 dark:text-emerald-300">{item.percentageRemaining ?? 100}%</strong>
-                  {isQuantityMode && item.remainingQuantity !== undefined && item.remainingQuantity !== null && (
-                    <span className="text-xs text-emerald-700/80 dark:text-emerald-300/80 ml-0.5">
-                      ({item.remainingQuantity} {item.quantityUnit || '顆'})
-                    </span>
-                  )}
-                </span>
-              </div>
-            )}
-            {item.healthStatus === 'snoozed' && item.snoozeUntil && (
-              <div className="flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 font-bold">
-                <Moon className="h-3.5 w-3.5" />延後至 {item.snoozeUntil}
-              </div>
-            )}
           </div>
+        </div>
 
-          {!dateOnly && (
-            <CircularProgressRing
-              percentage={item.percentageRemaining ?? 100}
-              healthStatus={item.healthStatus}
-              size={44}
-              strokeWidth={3.8}
-              showText={true}
-              textClassName="text-xs font-bold"
-              ariaLabel={`${item.name} 剩餘比例`}
-            />
+        {/* Col 2: Status */}
+        <div className="min-w-0">
+          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border whitespace-nowrap ${statusInfo.badge}`}>
+            <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${statusInfo.dot || 'bg-current'}`} />
+            <span>{shortStatusText}</span>
+          </span>
+          {item.healthStatus === 'snoozed' && item.snoozeUntil && (
+            <div className="text-xs text-[var(--app-muted)] mt-0.5 tabular-nums">延至 {item.snoozeUntil.slice(5)}</div>
           )}
         </div>
-      )}
 
-      {/* Multi-Unit Concurrent In-Use Breakdown (List View) */}
-      {hasMultiUnits && !isStored && !dateOnly && (
-        <div className="mt-2.5 pt-2.5 border-t border-[var(--app-border)] space-y-2">
-          {isCompact && !expandedDetails ? (
+        {/* Col 3: Schedule & Usage */}
+        <div className="min-w-0">
+          <div className="text-sm font-semibold text-[var(--app-text)] tabular-nums truncate">
+            {schedulePrimary}
+          </div>
+          <div className="text-xs text-[var(--app-muted)] tabular-nums truncate mt-0.5">
+            {scheduleSecondary}
+          </div>
+          {!isCompact && !dateOnly && !isStored && (
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--app-surface-subtle)]">
+              <div
+                className={`h-full rounded-full transition-[width] duration-300 ${progressColor}`}
+                style={{
+                  width: item.healthStatus === 'overdue'
+                    ? '100%'
+                    : `${Math.max(6, Math.min(100, item.percentageRemaining ?? 100))}%`,
+                }}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Col 4: Stock Stepper */}
+        <div className="flex justify-center">
+          <div className="inline-flex items-center border border-[var(--app-border)] rounded-lg bg-[var(--app-surface-subtle)]/60 p-0.5 whitespace-nowrap">
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setExpandedDetails(true);
-              }}
-              className="w-full flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-[var(--app-surface-subtle)] text-[var(--app-muted)] hover:text-[var(--app-text)] font-semibold transition-colors"
+              disabled={busy || item.backupStock <= 0}
+              aria-label={`減少 ${item.name} 備品庫存`}
+              onClick={(event) => { event.stopPropagation(); void runAction(() => onAdjustStock(item.id, -1)); }}
+              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--app-text)] hover:bg-[var(--app-surface)] disabled:opacity-30 active:scale-95 transition-all"
             >
-              <span className="truncate">
-                <strong className="text-[var(--app-accent-strong)]">{activeUnitsList.length} 處在用：</strong>
-                {activeUnitsList.map((u) => u.label).join('、')}
-              </span>
-              <span className="text-xs text-[var(--app-accent-strong)] shrink-0 ml-1.5 flex items-center gap-0.5 font-bold whitespace-nowrap">
-                展開 ▼
-              </span>
+              <Minus className="h-3.5 w-3.5" />
             </button>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-1">
-                <span className="text-xs font-bold text-[var(--app-text)] flex items-center gap-1.5">
-                  <span>現役多處耗用明細</span>
-                  <span className="px-1.5 py-0.5 rounded-md bg-[var(--app-surface-subtle)] text-[var(--app-accent-strong)] text-xs font-extrabold">
-                    {activeUnitsList.length} 處在用
-                  </span>
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-[var(--app-muted)] font-medium">點選使用處查看操作</span>
-                  {isCompact && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setExpandedDetails(false);
-                      }}
-                      className="text-xs font-bold text-[var(--app-accent-strong)] hover:underline whitespace-nowrap"
-                    >
-                      收合 ▲
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {activeUnitsList.map((unit) => renderActiveUnit(unit))}
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* Bottom Row: Minimalist Stock Stepper & Primary CTA */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border)] pt-3">
-        {/* Stock Stepper */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center border border-[var(--app-border)] rounded-xl p-1 bg-[var(--app-surface-subtle)]/80 whitespace-nowrap">
-            <span className="text-xs sm:text-sm text-[var(--app-text)] px-2.5 font-bold">備品</span>
-          <button
-            type="button"
-            disabled={busy || item.backupStock <= 0}
-            aria-label={`減少 ${item.name} 備品庫存`}
-            onClick={(event) => { event.stopPropagation(); void runAction(() => onAdjustStock(item.id, -1)); }}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--app-text)] hover:bg-[var(--app-surface)] disabled:opacity-30 active:scale-95 transition-all tactile-press touch-manipulation"
-          >
-            <Minus className="h-4 w-4" />
-          </button>
-          <span className={`text-sm sm:text-base font-black tabular-nums min-w-7 text-center px-1 ${item.backupStock === 0 ? 'text-rose-700 dark:text-rose-400' : 'text-[var(--app-text)]'}`}>
-            {item.backupStock}
-          </span>
-          <button
-            type="button"
-            disabled={busy}
-            aria-label={`增加 ${item.name} 備品庫存`}
-            onClick={(event) => { event.stopPropagation(); void runAction(() => onAdjustStock(item.id, 1)); }}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--app-text)] hover:bg-[var(--app-surface)] disabled:opacity-30 active:scale-95 transition-all tactile-press touch-manipulation"
-          >
-            <Plus className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-        {/* Action Button */}
-        {isStored ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={(event) => { event.stopPropagation(); if (onStartUsing) void runAction(() => onStartUsing(item.id), '已開始使用'); }}
-            className="app-primary ui-button min-h-10 flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-xl shadow-xs disabled:opacity-60 active:scale-[0.98] transition-all tactile-press whitespace-nowrap"
-          >
-            <Play className="h-4 w-4 fill-current shrink-0" />
-            <span>開始使用</span>
-          </button>
-        ) : dateOnly ? (
-          <button
-            type="button"
-            onClick={(event) => { event.stopPropagation(); onEdit(item); }}
-            className="app-control ui-button min-h-10 flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[var(--app-border)] hover:border-[var(--app-border)] text-[var(--app-text)] active:scale-[0.98] transition-all tactile-press whitespace-nowrap"
-          >
-            <Edit2 className="h-4 w-4 text-[var(--app-muted)] shrink-0" />
-            <span>編輯日期</span>
-          </button>
-        ) : isQuantityMode ? (
-          <div className="relative flex items-center gap-2 shrink-0">
-            {(item.healthStatus === 'overdue' || item.healthStatus === 'due_soon') && onSnooze && (
-              <div className="relative">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={(event) => { event.stopPropagation(); setShowSnoozeMenu((open) => !open); }}
-                  className="app-control ui-button min-h-10 flex items-center gap-1 px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[var(--app-border)] hover:bg-[var(--app-surface-subtle)] text-[var(--app-text)] tactile-press whitespace-nowrap"
-                >
-                  <Moon className="h-4 w-4 text-[var(--app-muted)] shrink-0" />
-                  <span>稍後</span>
-                </button>
-                {showSnoozeMenu && (
-                  <div
-                    className="absolute bottom-12 right-0 z-30 w-36 overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] py-1.5 shadow-lg popover-animate text-sm font-medium"
-                    style={{ '--transform-origin': 'bottom right' } as React.CSSProperties}
-                  >
-                    <button type="button" onClick={(event) => { event.stopPropagation(); setShowSnoozeMenu(false); void runAction(() => onSnooze(item.id, 3), '提醒已延後 3 天'); }} className="min-h-10 w-full px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]">延後 3 天</button>
-                    <button type="button" onClick={(event) => { event.stopPropagation(); setShowSnoozeMenu(false); void runAction(() => onSnooze(item.id, 7), '提醒已延後 7 天'); }} className="min-h-10 w-full px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]">延後 7 天</button>
-                  </div>
-                )}
-              </div>
-            )}
-            {(item.remainingQuantity ?? 1) > 0 ? (
-              <>
-                <button
-                  type="button"
-                  disabled={busy}
-                  title="開新一瓶/包（扣減備品並重新裝滿）"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void runAction(() => onReplace(item.id), '已開啟新備品');
-                  }}
-                  className="app-primary ui-button min-h-10 flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-xl shadow-xs disabled:opacity-60 active:scale-[0.98] transition-all tactile-press whitespace-nowrap"
-                >
-                  <RotateCcw className={`h-4 w-4 shrink-0 ${busy ? 'animate-spin' : ''}`} />
-                  <span>{hasMultiUnits ? '開新備品' : '開新瓶'}</span>
-                </button>
-                {onConsume && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void runAction(() => onConsume(item.id, item.dailyUsage || 1), `已手動扣減 ${item.dailyUsage || 1} ${item.quantityUnit || '顆'}`);
-                    }}
-                    className="app-control ui-button min-h-10 flex items-center gap-1 px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[var(--app-border)] hover:bg-[var(--app-surface-subtle)] text-[var(--app-text)] tactile-press whitespace-nowrap"
-                    title="手動扣減（系統每日會自動隨時間扣減，免天天手動打卡）"
-                  >
-                    <span>-{item.dailyUsage || 1} {item.quantityUnit || '顆'}</span>
-                  </button>
-                )}
-              </>
-            ) : (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void runAction(() => onReplace(item.id), '已開啟新備品');
-                }}
-                className="app-primary ui-button min-h-10 flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-xl shadow-xs disabled:opacity-60 active:scale-[0.98] transition-all tactile-press whitespace-nowrap"
-              >
-                <RotateCcw className={`h-4 w-4 shrink-0 ${busy ? 'animate-spin' : ''}`} />
-                <span>開啟新備品</span>
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="relative flex items-center gap-2 shrink-0">
-            {(item.healthStatus === 'overdue' || item.healthStatus === 'due_soon') && onSnooze && (
-              <div className="relative">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={(event) => { event.stopPropagation(); setShowSnoozeMenu((open) => !open); }}
-                  className="app-control ui-button min-h-10 flex items-center gap-1 px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[var(--app-border)] hover:bg-[var(--app-surface-subtle)] text-[var(--app-text)] tactile-press whitespace-nowrap"
-                >
-                  <Moon className="h-4 w-4 text-[var(--app-muted)] shrink-0" />
-                  <span>稍後</span>
-                </button>
-                {showSnoozeMenu && (
-                  <div
-                    className="absolute bottom-12 right-0 z-30 w-36 overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] py-1.5 shadow-lg popover-animate text-sm font-medium"
-                    style={{ '--transform-origin': 'bottom right' } as React.CSSProperties}
-                  >
-                    <button type="button" onClick={(event) => { event.stopPropagation(); setShowSnoozeMenu(false); void runAction(() => onSnooze(item.id, 3), '提醒已延後 3 天'); }} className="min-h-10 w-full px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]">延後 3 天</button>
-                    <button type="button" onClick={(event) => { event.stopPropagation(); setShowSnoozeMenu(false); void runAction(() => onSnooze(item.id, 7), '提醒已延後 7 天'); }} className="min-h-10 w-full px-3.5 text-left text-[var(--app-text)] hover:bg-[var(--app-surface-subtle)]">延後 7 天</button>
-                  </div>
-                )}
-              </div>
-            )}
+            <span className={`text-sm font-bold tabular-nums min-w-7 text-center px-1 ${item.backupStock === 0 ? 'text-rose-700 dark:text-rose-400' : 'text-[var(--app-text)]'}`}>
+              {item.backupStock}
+            </span>
             <button
               type="button"
               disabled={busy}
-              onClick={(event) => { event.stopPropagation(); void runAction(() => onReplace(item.id), '耗材已完成更換'); }}
-              className="app-primary ui-button min-h-10 flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-xl shadow-xs disabled:opacity-60 active:scale-[0.98] transition-all tactile-press whitespace-nowrap"
-              title={hasMultiUnits ? `目前 ${item.activeUnits} 處在用。可針對上方各處個別換新，或在此換新最急處` : '耗材已完成更換'}
+              aria-label={`增加 ${item.name} 備品庫存`}
+              onClick={(event) => { event.stopPropagation(); void runAction(() => onAdjustStock(item.id, 1)); }}
+              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--app-text)] hover:bg-[var(--app-surface)] disabled:opacity-30 active:scale-95 transition-all"
             >
-              <RotateCcw className={`h-4 w-4 shrink-0 ${busy ? 'animate-spin' : ''}`} />
-              <span>{hasMultiUnits ? '換新最急處' : '今天已換'}</span>
+              <Plus className="h-3.5 w-3.5" />
             </button>
           </div>
-        )}
+        </div>
+
+        {/* Col 5: Actions */}
+        <div className="flex items-center justify-end gap-1">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handlePrimaryAction}
+            className={`${
+              dateOnly
+                ? 'app-control border border-[var(--app-border)] text-[var(--app-text)]'
+                : 'app-primary shadow-2xs'
+            } min-h-8 px-3 py-1.5 text-xs font-bold rounded-lg disabled:opacity-60 active:scale-[0.98] transition-all tactile-press whitespace-nowrap`}
+          >
+            {primaryActionLabel}
+          </button>
+          {renderOverflowMenu('top')}
+        </div>
       </div>
 
+      {/* Mobile Compact Structured Row */}
+      <div className="md:hidden p-3.5 space-y-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex items-center gap-2.5">
+            {selectable && (
+              <button
+                type="button"
+                aria-label={isSelected ? '取消選取' : '選取物品'}
+                onClick={(event) => { event.stopPropagation(); onToggleSelect?.(item.id); }}
+                className="shrink-0"
+              >
+                <span className={`w-4 h-4 rounded flex items-center justify-center border ${isSelected ? 'app-primary border-transparent' : 'border-[var(--app-border)]'}`}>
+                  {isSelected && <Check className="w-3 h-3" />}
+                </span>
+              </button>
+            )}
+            <ItemBrandBadge
+              name={item.name}
+              category={item.category}
+              imageUrl={item.imageUrl}
+              specModel={item.specModel}
+              size="sm"
+            />
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-[var(--app-text)] leading-snug truncate">{item.name}</h3>
+              <div className="text-xs text-[var(--app-muted)] flex flex-wrap items-center gap-x-2">
+                <span>{categoryMeta.label}</span>
+                {showStockName && item.stockName && <span className="truncate">{item.stockName}</span>}
+                {item.specModel && <span className="truncate">{item.specModel}</span>}
+                {item.price !== null && item.price !== undefined && <span className="tabular-nums">NT$ {item.price.toLocaleString()}</span>}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold border whitespace-nowrap ${statusInfo.badge}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${statusInfo.dot || 'bg-current'}`} />
+              <span>{shortStatusText}</span>
+            </span>
+            {renderOverflowMenu('top')}
+          </div>
+        </div>
+
+        {/* Divided Info Strip */}
+        <div className="grid grid-cols-2 divide-x divide-[var(--app-border)] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-subtle)]/60">
+          <div className="px-3 py-2 min-w-0">
+            <div className="text-xs text-[var(--app-muted)]">{dateOnly ? (item.trackingMode === 'warranty' ? '保固到期' : '有效期限') : isQuantityMode ? '預計用盡' : '下次更換'}</div>
+            <div className="text-sm font-semibold text-[var(--app-text)] tabular-nums truncate mt-0.5">{schedulePrimary}</div>
+          </div>
+          <div className="px-3 py-2 min-w-0">
+            <div className="text-xs text-[var(--app-muted)]">{isQuantityMode ? '剩餘 / 用量' : '週期進度'}</div>
+            <div className="text-sm font-semibold text-[var(--app-text)] tabular-nums truncate mt-0.5">{scheduleSecondary}</div>
+          </div>
+        </div>
+
+        {hasMultiUnits && !isStored && !dateOnly && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setExpandedDetails((v) => !v);
+            }}
+            className="w-full flex items-center justify-between text-xs px-3 py-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-subtle)]/40 text-[var(--app-muted)] hover:text-[var(--app-text)] font-medium"
+          >
+            <span className="truncate">
+              <strong className="text-[var(--app-accent-strong)]">{activeUnitsList.length} 處：</strong>
+              {activeUnitsList.map((u) => u.label).join('、')}
+            </span>
+            <span className="shrink-0 ml-2 text-[var(--app-accent-strong)] font-semibold">{expandedDetails ? '收合 ▲' : '展開 ▼'}</span>
+          </button>
+        )}
+
+        {/* Mobile Footer Action Row */}
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <div className="inline-flex items-center border border-[var(--app-border)] rounded-lg bg-[var(--app-surface-subtle)]/60 p-0.5">
+            <span className="text-xs text-[var(--app-muted)] pl-2 pr-1 font-medium">備品</span>
+            <button
+              type="button"
+              disabled={busy || item.backupStock <= 0}
+              aria-label={`減少 ${item.name} 備品庫存`}
+              onClick={(event) => { event.stopPropagation(); void runAction(() => onAdjustStock(item.id, -1)); }}
+              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--app-text)] hover:bg-[var(--app-surface)] disabled:opacity-30"
+            >
+              <Minus className="h-3.5 w-3.5" />
+            </button>
+            <span className={`text-sm font-bold tabular-nums min-w-6 text-center px-1 ${item.backupStock === 0 ? 'text-rose-700 dark:text-rose-400' : 'text-[var(--app-text)]'}`}>
+              {item.backupStock}
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              aria-label={`增加 ${item.name} 備品庫存`}
+              onClick={(event) => { event.stopPropagation(); void runAction(() => onAdjustStock(item.id, 1)); }}
+              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--app-text)] hover:bg-[var(--app-surface)] disabled:opacity-30"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handlePrimaryAction}
+            className={`${
+              dateOnly
+                ? 'app-control border border-[var(--app-border)] text-[var(--app-text)]'
+                : 'app-primary shadow-2xs'
+            } min-h-9 px-3.5 py-1.5 text-sm font-bold rounded-lg disabled:opacity-60 active:scale-[0.98] transition-all tactile-press whitespace-nowrap`}
+          >
+            {primaryActionLabel}
+          </button>
+        </div>
+      </div>
+
+      {/* Expanded Multi-Unit Sub-Table */}
+      {hasMultiUnits && !isStored && !dateOnly && (!isCompact || expandedDetails) && (
+        <div className="border-t border-[var(--app-border)] bg-[var(--app-surface-subtle)]/45 divide-y divide-[var(--app-border-subtle)]">
+          {activeUnitsList.map((unit) => renderActiveUnit(unit))}
+        </div>
+      )}
+
       {feedback && (
-        <div role="status" className={`mt-2.5 flex items-center justify-end gap-1.5 text-sm font-bold transition-opacity duration-150 ${feedback.includes('失敗') ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-          {!feedback.includes('失敗') && <Check className="h-4 w-4 shrink-0" />}
+        <div role="status" className={`px-4 pb-2.5 flex items-center justify-end gap-1.5 text-xs font-semibold ${feedback.includes('失敗') ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+          {!feedback.includes('失敗') && <Check className="h-3.5 w-3.5 shrink-0" />}
           <span>{feedback}</span>
         </div>
       )}

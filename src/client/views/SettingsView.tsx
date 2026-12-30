@@ -9,7 +9,6 @@ import {
   Smartphone,
   Trash2,
   ExternalLink,
-  Crown,
   LogOut,
   Loader2,
   AlertTriangle,
@@ -19,9 +18,6 @@ import {
   Moon,
   Clock,
   Sparkles,
-  Package,
-  Droplets,
-  Info,
   ChevronRight,
   ChevronDown,
   ChevronUp,
@@ -203,6 +199,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   }, [user]);
 
+  useEffect(() => {
+    if (!showCreateKeyModal && !createdSecret) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (createdSecret) {
+          setCreatedSecret(null);
+          setCopiedRawKey(false);
+        } else if (showCreateKeyModal) {
+          setShowCreateKeyModal(false);
+          setNewKeyName('');
+          setNewKeyStockId('');
+          setNewKeyScope('read,write');
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [showCreateKeyModal, createdSecret]);
+
   const handleCreateApiKey = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creatingKey) return;
@@ -284,85 +301,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const renderAppearanceCard = () => (
-    <div className="app-surface border p-4 rounded-2xl space-y-3.5 shadow-sm">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl app-primary-soft border flex items-center justify-center shrink-0">
-            <Palette className="w-4 h-4 text-[var(--app-accent-strong)]" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="ui-item-title text-[var(--app-text)]">{t('appearanceTitle')}</h3>
-            <p className="ui-meta text-[var(--app-muted)]">
-              {locale === 'zh-TW' ? '淺色／深色模式與品牌經典配色' : 'Light / dark mode and brand palette'}
-            </p>
-          </div>
+    <div className="app-surface border p-4 rounded-2xl flex items-center justify-between gap-3 shadow-sm">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-9 h-9 rounded-xl app-primary-soft border flex items-center justify-center shrink-0">
+          <Palette className="w-4 h-4 text-[var(--app-accent-strong)]" />
         </div>
-
-        {/* Light / Dark Mode Toggle */}
-        <div className="flex bg-[var(--app-surface-subtle)] border rounded-xl p-1 gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => onToggleThemeMode && themeMode !== 'light' && onToggleThemeMode()}
-            className={`min-h-9 px-2.5 sm:px-3 ui-button rounded-lg flex items-center gap-1.5 transition-all ${
-              themeMode === 'light' ? 'app-primary shadow-sm' : 'text-[var(--app-muted)] hover:text-[var(--app-text)]'
-            }`}
-            aria-label={t('themeModeLight')}
-          >
-            <Sun className="w-4 h-4" />
-            <span className="text-sm font-semibold">{t('themeModeLight')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onToggleThemeMode && themeMode !== 'dark' && onToggleThemeMode()}
-            className={`min-h-9 px-2.5 sm:px-3 ui-button rounded-lg flex items-center gap-1.5 transition-all ${
-              themeMode === 'dark' ? 'app-primary shadow-sm' : 'text-[var(--app-muted)] hover:text-[var(--app-text)]'
-            }`}
-            aria-label={t('themeModeDark')}
-          >
-            <Moon className="w-4 h-4" />
-            <span className="text-sm font-semibold">{t('themeModeDark')}</span>
-          </button>
-        </div>
+        <h3 className="ui-item-title text-[var(--app-text)]">{t('appearanceTitle')}</h3>
       </div>
 
-      {/* 2md.aiurl.tw Unified 5-Color System & WCAG AAA Spec */}
-      <div className="bg-[var(--app-surface-subtle)] border border-[var(--app-border)] rounded-2xl p-3.5 sm:p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-xs sm:text-sm font-bold text-[var(--app-text)]">
-              {locale === 'zh-TW' ? 'Pantone 14-1064 Saffron · 2MD 經典色彩系統' : 'Pantone 14-1064 Saffron · 2MD Color System'}
-            </span>
-          </div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold bg-[#17324D] text-[#FFF9E8] dark:bg-[#FFB010] dark:text-[#2B251A] shadow-2xs">
-            <Check className="w-3.5 h-3.5 stroke-[3]" />
-            <span>WCAG AAA (14.45:1)</span>
-          </span>
-        </div>
-
-        {/* 5-Color Swatches */}
-        <div className="grid grid-cols-5 gap-2 pt-1">
-          {[
-            { name: locale === 'zh-TW' ? '番紅花金' : 'Saffron', code: '#FFB010', desc: 'Saffron' },
-            { name: locale === 'zh-TW' ? '經典深藍' : 'Deep Blue', code: '#17324D', desc: 'Deep Blue' },
-            { name: locale === 'zh-TW' ? '大地陶土' : 'Clay', code: '#A9471D', desc: 'Clay' },
-            { name: locale === 'zh-TW' ? '溫潤暖乳' : 'Warm Cream', code: '#FFF9E8', desc: 'Warm Cream' },
-            { name: locale === 'zh-TW' ? '經典炭墨' : 'Ink', code: '#2B251A', desc: 'Ink' },
-          ].map((c) => (
-            <div key={c.code} className="flex flex-col items-center gap-1.5 text-center">
-              <div
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-black/10 dark:border-white/10 shadow-xs flex items-center justify-center transition-transform hover:scale-105"
-                style={{ backgroundColor: c.code }}
-                title={`${c.name} (${c.code})`}
-              />
-              <span className="text-[11px] sm:text-xs font-bold text-[var(--app-text)] truncate max-w-full">
-                {c.name}
-              </span>
-              <span className="text-[9px] sm:text-[10px] font-mono text-[var(--app-muted)] uppercase truncate max-w-full">
-                {c.code}
-              </span>
-            </div>
-          ))}
-        </div>
+      {/* Light / Dark Mode Toggle */}
+      <div className="flex bg-[var(--app-surface-subtle)] border rounded-xl p-1 gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={() => onToggleThemeMode && themeMode !== 'light' && onToggleThemeMode()}
+          className={`min-h-9 px-2.5 sm:px-3 ui-button rounded-lg flex items-center gap-1.5 transition-all ${
+            themeMode === 'light' ? 'app-primary shadow-sm' : 'text-[var(--app-muted)] hover:text-[var(--app-text)]'
+          }`}
+          aria-label={t('themeModeLight')}
+        >
+          <Sun className="w-4 h-4" />
+          <span className="text-sm font-semibold">{t('themeModeLight')}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onToggleThemeMode && themeMode !== 'dark' && onToggleThemeMode()}
+          className={`min-h-9 px-2.5 sm:px-3 ui-button rounded-lg flex items-center gap-1.5 transition-all ${
+            themeMode === 'dark' ? 'app-primary shadow-sm' : 'text-[var(--app-muted)] hover:text-[var(--app-text)]'
+          }`}
+          aria-label={t('themeModeDark')}
+        >
+          <Moon className="w-4 h-4" />
+          <span className="text-sm font-semibold">{t('themeModeDark')}</span>
+        </button>
       </div>
     </div>
   );
@@ -373,12 +343,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="w-9 h-9 rounded-xl app-primary-soft border flex items-center justify-center shrink-0">
           <Languages className="w-4 h-4 text-[var(--app-accent-strong)]" />
         </div>
-        <div>
-          <h3 className="ui-item-title text-[var(--app-text)]">{t('languageToggle')}</h3>
-          <p className="ui-meta text-[var(--app-muted)]">
-            {locale === 'zh-TW' ? '繁體中文 (Traditional Chinese)' : 'English (英文)'}
-          </p>
-        </div>
+        <h3 className="ui-item-title text-[var(--app-text)]">{t('languageToggle')}</h3>
       </div>
       <div className="flex bg-[var(--app-surface-subtle)] border rounded-xl p-1 gap-1">
         <button
@@ -409,15 +374,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {renderAppearanceCard()}
         {renderLanguageCard()}
 
-        <div className="app-surface border p-6 rounded-2xl text-center space-y-4 shadow-sm">
-          <div className="w-14 h-14 rounded-2xl app-primary-soft border mx-auto flex items-center justify-center">
-            <Fingerprint className="w-7 h-7 text-[var(--app-accent-strong)]" />
+        <div className="app-surface border p-6 rounded-2xl text-center space-y-3 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl app-primary-soft border mx-auto flex items-center justify-center">
+            <Fingerprint className="w-6 h-6 text-[var(--app-accent-strong)]" />
           </div>
-          <h2 className="ui-section-title text-[var(--app-text)]">{locale === 'zh-TW' ? '請先登入帳戶' : 'Sign in required'}</h2>
-          <p className="ui-body text-[var(--app-muted)] max-w-xs mx-auto">
+          <h2 className="ui-section-title text-[var(--app-text)]">{locale === 'zh-TW' ? '請先登入' : 'Sign in required'}</h2>
+          <p className="ui-body text-sm text-[var(--app-muted)] max-w-xs mx-auto">
             {locale === 'zh-TW'
-              ? '登入後即可啟用 WebCal 行事曆訂閱、Web Push 網頁推播與生物辨識 Passkey。'
-              : 'Sign in to enable WebCal calendar subscriptions, Web Push, and Passkeys.'}
+              ? '登入後可使用行事曆同步、推播通知與生物辨識登入。'
+              : 'Sign in for calendar sync, push notifications, and Passkeys.'}
           </p>
           <button
             type="button"
@@ -425,7 +390,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             className="app-primary ui-button min-h-11 inline-flex items-center gap-2 px-5 rounded-xl shadow-sm tactile-press"
           >
             <Fingerprint className="w-4 h-4" />
-            <span>{locale === 'zh-TW' ? '立即無密碼登入' : 'Sign in with Passkey / OTP'}</span>
+            <span>{locale === 'zh-TW' ? '登入 / 註冊' : 'Sign in / Register'}</span>
           </button>
         </div>
       </div>
@@ -557,7 +522,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </button>
       </div>
 
-      {/* 2. WebCal Calendar Subscription (Feature Highlight!) */}
+      {/* 2. WebCal Calendar Subscription */}
       <div className="app-surface border p-4 rounded-2xl space-y-3 shadow-sm">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -565,27 +530,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <Calendar className="w-4 h-4 text-[var(--app-accent-strong)]" />
             </div>
             <div className="min-w-0">
-              <h3 className="ui-item-title text-[var(--app-text)] truncate">WebCal 行事曆自動同步</h3>
-              <p className="ui-meta text-[var(--app-accent-strong)] font-semibold truncate">免裝 App · 手機原生提醒</p>
+              <h3 className="ui-item-title text-[var(--app-text)] truncate">行事曆同步 (WebCal)</h3>
+              <p className="ui-meta text-[var(--app-muted)] truncate">同步更換與到期日到手機日曆</p>
             </div>
           </div>
           <button
             type="button"
             onClick={handleRotateToken}
             disabled={rotating}
-            aria-label="更換金鑰（防止舊連結洩漏）"
+            aria-label="重新產生訂閱連結"
+            title="重新產生訂閱連結"
             className="app-control ui-button min-h-11 min-w-11 flex items-center justify-center rounded-xl border hover:border-[var(--app-accent)] shrink-0 transition-colors"
           >
             <RotateCw className={`w-4 h-4 ${rotating ? 'animate-spin' : ''}`} />
           </button>
         </div>
 
-        <p className="ui-body text-[var(--app-muted)] leading-relaxed">
-          訂閱後，所有更換日與保固到期日將自動同步至 iPhone / Android 行事曆。更新或刪除時舊事件自動消除。
-        </p>
-
-        {/* Action Buttons with 44px touch targets */}
-        <div className="grid grid-cols-2 gap-2 pt-1">
+        <div className="grid grid-cols-2 gap-2">
           <a
             href={webcalUrl}
             target="_blank"
@@ -602,12 +563,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             className="app-control ui-button min-h-11 flex items-center justify-center gap-1.5 rounded-xl border hover:border-[var(--app-accent)] active:scale-95 transition-transform"
           >
             {copied ? <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-4 h-4 text-[var(--app-accent-strong)]" />}
-            <span>{copied ? '已複製！' : '複製訂閱網址'}</span>
+            <span>{copied ? '已複製' : '複製訂閱連結'}</span>
           </button>
-        </div>
-
-        <div className="ui-meta text-[var(--app-muted)] bg-[var(--app-surface-subtle)] border p-3 rounded-xl break-all select-all tabular-nums">
-          {calendarUrl}
         </div>
       </div>
 
@@ -619,8 +576,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <Fingerprint className="w-4 h-4 text-[var(--app-accent-strong)]" />
             </div>
             <div className="min-w-0">
-              <h3 className="ui-item-title text-[var(--app-text)] truncate">Passkey 生物辨識憑證</h3>
-              <p className="ui-meta text-[var(--app-muted)] truncate">Touch ID / Face ID 免密秒登</p>
+              <h3 className="ui-item-title text-[var(--app-text)] truncate">Passkey 生物辨識</h3>
+              <p className="ui-meta text-[var(--app-muted)] truncate">Touch ID / Face ID</p>
             </div>
           </div>
           <button
@@ -629,16 +586,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             disabled={enrollingPasskey}
             className="app-control ui-button min-h-11 flex items-center gap-1 px-3.5 rounded-xl border hover:border-[var(--app-accent)] active:scale-95 transition-transform shrink-0"
           >
-            {enrollingPasskey ? <Loader2 className="w-4 h-4 animate-spin" /> : <>+ 綁定此裝置</>}
+            {enrollingPasskey ? <Loader2 className="w-4 h-4 animate-spin" /> : <>+ 綁定裝置</>}
           </button>
         </div>
 
         {/* Devices list */}
-        <div className="space-y-2 pt-1">
+        <div className="space-y-2">
           {devices.length === 0 ? (
-            <p className="ui-meta text-[var(--app-muted)] py-2">
-              尚未綁定任何 Passkey 裝置。點擊右上角立即啟用！
-            </p>
+            <p className="ui-meta text-[var(--app-muted)]">尚未綁定裝置</p>
           ) : (
             devices.map((d) => (
               <div
@@ -650,7 +605,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="min-w-0">
                     <span className="ui-item-title text-[var(--app-text)] truncate block">{d.deviceName}</span>
                     <span className="ui-meta text-[var(--app-muted-low)] tabular-nums block">
-                      建立於: {businessDate(new Date(d.createdAt))}
+                      {businessDate(new Date(d.createdAt))}
                     </span>
                   </div>
                 </div>
@@ -668,48 +623,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </div>
 
-      {/* 4. Notification Settings (Consumer-first, above Advanced Developer Integrations) */}
+      {/* 4. Notification Settings */}
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2 px-1">
-          <div>
-            <h2 className="ui-section-title text-[var(--app-text)]">通知設定</h2>
-            <p className="ui-meta text-[var(--app-muted)]">
-              {(!(settings.cycleExpiryAlert ?? true) && !(settings.stockLowAlert ?? true) && !(settings.usageLowAlert ?? true) && !settings.emailEnabled && pushStatus !== 'granted')
-                ? '提醒目前已全部關閉'
-                : '提醒運作中（以下三項共用同一每日派發時間）'}
-            </p>
-          </div>
+          <h2 className="ui-section-title text-[var(--app-text)]">通知設定</h2>
           <button
             type="button"
             onClick={handleCycleHour}
             aria-label={`每日派發時間，目前為 ${formatHour(settings.preferredHour || 9)}，點擊切換`}
             className="app-control min-h-10 ui-meta font-semibold border rounded-xl px-3 text-xs text-[var(--app-text)] hover:border-[var(--app-accent)] flex items-center gap-1.5 transition-colors shrink-0"
-            title="點擊切換每日統一派發時間"
+            title="切換每日通知時間"
           >
             <Clock className="w-3.5 h-3.5 text-[var(--app-accent-strong)]" />
             <span>每日 {formatHour(settings.preferredHour || 9)}</span>
           </button>
         </div>
 
-        {/* Card 1: 到期提醒 */}
-        <div className="app-surface border p-4 rounded-2xl flex items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="app-primary-soft w-10 h-10 rounded-xl border flex items-center justify-center shrink-0">
-              <Calendar className="w-5 h-5 text-[var(--app-accent-strong)]" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="ui-item-title text-[var(--app-text)]">到期提醒</h3>
-              <p className="ui-meta text-[var(--app-muted)]">週期更換與有效期限提醒。</p>
-            </div>
-          </div>
-          <div className="flex items-center shrink-0">
+        {/* Grouped Alert Toggles */}
+        <div className="app-surface border rounded-2xl divide-y divide-[var(--app-border)] shadow-xs overflow-hidden">
+          <div className="p-4 flex items-center justify-between gap-3">
+            <span className="ui-item-title text-[var(--app-text)]">到期提醒</span>
             <button
               type="button"
               role="switch"
               aria-label="切換到期提醒"
               aria-checked={settings.cycleExpiryAlert ?? true}
               onClick={() => handleToggleSetting('cycleExpiryAlert', !(settings.cycleExpiryAlert ?? true))}
-              className={`w-12 h-7 rounded-full transition-colors p-1 flex items-center ${
+              className={`w-12 h-7 rounded-full transition-colors p-1 flex items-center shrink-0 ${
                 (settings.cycleExpiryAlert ?? true)
                   ? 'app-primary justify-end'
                   : 'bg-[var(--app-surface-subtle)] border border-[var(--app-border)] justify-start'
@@ -718,27 +658,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="w-5 h-5 rounded-full bg-white shadow-xs" />
             </button>
           </div>
-        </div>
 
-        {/* Card 2: 備品庫存提醒 */}
-        <div className="app-surface border p-4 rounded-2xl flex items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="app-primary-soft w-10 h-10 rounded-xl border flex items-center justify-center shrink-0">
-              <Package className="w-5 h-5 text-[var(--app-accent-strong)]" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="ui-item-title text-[var(--app-text)]">備品庫存提醒</h3>
-              <p className="ui-meta text-[var(--app-muted)]">備品低於安全庫存時提醒。</p>
-            </div>
-          </div>
-          <div className="flex items-center shrink-0">
+          <div className="p-4 flex items-center justify-between gap-3">
+            <span className="ui-item-title text-[var(--app-text)]">備品庫存提醒</span>
             <button
               type="button"
               role="switch"
               aria-label="切換備品庫存提醒"
               aria-checked={settings.stockLowAlert ?? true}
               onClick={() => handleToggleSetting('stockLowAlert', !(settings.stockLowAlert ?? true))}
-              className={`w-12 h-7 rounded-full transition-colors p-1 flex items-center ${
+              className={`w-12 h-7 rounded-full transition-colors p-1 flex items-center shrink-0 ${
                 (settings.stockLowAlert ?? true)
                   ? 'app-primary justify-end'
                   : 'bg-[var(--app-surface-subtle)] border border-[var(--app-border)] justify-start'
@@ -747,27 +676,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="w-5 h-5 rounded-full bg-white shadow-xs" />
             </button>
           </div>
-        </div>
 
-        {/* Card 3: 用量提醒 */}
-        <div className="app-surface border p-4 rounded-2xl flex items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="app-primary-soft w-10 h-10 rounded-xl border flex items-center justify-center shrink-0">
-              <Droplets className="w-5 h-5 text-[var(--app-accent-strong)]" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="ui-item-title text-[var(--app-text)]">用量提醒</h3>
-              <p className="ui-meta text-[var(--app-muted)]">剩餘量偏低與預估快用完時提醒。</p>
-            </div>
-          </div>
-          <div className="flex items-center shrink-0">
+          <div className="p-4 flex items-center justify-between gap-3">
+            <span className="ui-item-title text-[var(--app-text)]">用量提醒</span>
             <button
               type="button"
               role="switch"
               aria-label="切換用量提醒"
               aria-checked={settings.usageLowAlert ?? true}
               onClick={() => handleToggleSetting('usageLowAlert', !(settings.usageLowAlert ?? true))}
-              className={`w-12 h-7 rounded-full transition-colors p-1 flex items-center ${
+              className={`w-12 h-7 rounded-full transition-colors p-1 flex items-center shrink-0 ${
                 (settings.usageLowAlert ?? true)
                   ? 'app-primary justify-end'
                   : 'bg-[var(--app-surface-subtle)] border border-[var(--app-border)] justify-start'
@@ -778,83 +696,60 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        {/* Section: 預設提醒天數 */}
-        <div className="space-y-2 pt-2">
-          <span className="ui-meta text-[var(--app-muted)] px-1 font-bold block">預設提醒天數</span>
+        {/* Grouped Default Lead Days */}
+        <div className="app-surface border rounded-2xl divide-y divide-[var(--app-border)] shadow-xs overflow-hidden">
+          <div className="p-4 flex items-center justify-between gap-2">
+            <span className="ui-item-title text-[var(--app-text)]">更換提前提醒</span>
+            <div className="flex gap-1.5">
+              {[1, 3, 7].map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  onClick={() => handleToggleSetting('warningDaysBefore', days)}
+                  className={`min-h-8 px-2.5 rounded-lg ui-button text-xs font-bold transition-all border ${
+                    settings.warningDaysBefore === days
+                      ? 'app-primary shadow-xs border-transparent'
+                      : 'app-surface border-[var(--app-border)] text-[var(--app-muted)] hover:text-[var(--app-text)]'
+                  }`}
+                >
+                  {days} 天
+                </button>
+              ))}
+            </div>
+          </div>
 
-          {/* 預設更換前提醒 */}
-          <div className="app-surface border p-4 rounded-2xl space-y-2.5 shadow-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <RotateCw className="w-4 h-4 text-[var(--app-accent-strong)]" />
-                <h4 className="ui-item-title text-[var(--app-text)]">預設更換前提醒</h4>
-              </div>
-              <div className="flex gap-1.5">
-                {[1, 3, 7].map((days) => (
+          <div className="p-4 flex items-center justify-between gap-2">
+            <span className="ui-item-title text-[var(--app-text)]">效期提前提醒</span>
+            <div className="flex gap-1.5">
+              {[3, 7, 14, 30].map((days) => {
+                const currentDays = settings.expiryWarningDays || 7;
+                return (
                   <button
                     key={days}
                     type="button"
-                    onClick={() => handleToggleSetting('warningDaysBefore', days)}
+                    onClick={() => handleToggleSetting('expiryWarningDays', days)}
                     className={`min-h-8 px-2.5 rounded-lg ui-button text-xs font-bold transition-all border ${
-                      settings.warningDaysBefore === days
+                      currentDays === days
                         ? 'app-primary shadow-xs border-transparent'
                         : 'app-surface border-[var(--app-border)] text-[var(--app-muted)] hover:text-[var(--app-text)]'
                     }`}
                   >
                     {days} 天
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
-            <p className="ui-meta text-[var(--app-muted)] text-xs">
-              調整更換週期預設提前幾天顯示與通知。
-            </p>
-          </div>
-
-          {/* 預設有效期限提醒 */}
-          <div className="app-surface border p-4 rounded-2xl space-y-2.5 shadow-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <Calendar className="w-4 h-4 text-[var(--app-accent-strong)]" />
-                <h4 className="ui-item-title text-[var(--app-text)]">預設有效期限提醒</h4>
-              </div>
-              <div className="flex gap-1.5">
-                {[3, 7, 14, 30].map((days) => {
-                  const currentDays = settings.expiryWarningDays || 7;
-                  return (
-                    <button
-                      key={days}
-                      type="button"
-                      onClick={() => handleToggleSetting('expiryWarningDays', days)}
-                      className={`min-h-8 px-2.5 rounded-lg ui-button text-xs font-bold transition-all border ${
-                        currentDays === days
-                          ? 'app-primary shadow-xs border-transparent'
-                          : 'app-surface border-[var(--app-border)] text-[var(--app-muted)] hover:text-[var(--app-text)]'
-                      }`}
-                    >
-                      {days} 天
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <p className="ui-meta text-[var(--app-muted)] text-xs">
-              調整有效期限前幾天顯示與通知，包含使用中與庫存。
-            </p>
           </div>
         </div>
 
-        {/* Section: 手機 PWA 系統推播通知 (Web Push) & iOS 指引 */}
+        {/* Push & Email Channels */}
         <div className="app-surface border p-4 rounded-2xl space-y-3 shadow-xs">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="app-primary-soft w-9 h-9 rounded-xl border flex items-center justify-center shrink-0">
-                <Smartphone className="w-4 h-4 text-[var(--app-accent-strong)]" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="ui-item-title text-[var(--app-text)] truncate">手機 PWA 系統推播通知</h3>
-                <p className="ui-meta text-[var(--app-muted)] truncate">iOS 16.4+ 與 Android 鎖定螢幕橫幅</p>
-              </div>
+            <div className="min-w-0">
+              <h3 className="ui-item-title text-[var(--app-text)] truncate">系統推播通知</h3>
+              <p className="ui-meta text-[var(--app-muted)] text-xs truncate">
+                iPhone 需先於 Safari「加入主畫面」
+              </p>
             </div>
             <div className="shrink-0">
               {pushStatus !== 'granted' ? (
@@ -868,33 +763,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               ) : (
                 <span className="ui-badge bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 px-2.5 py-1 rounded-full text-xs font-bold">
-                  推播運作中
+                  已啟用
                 </span>
               )}
             </div>
           </div>
 
-          {/* iOS Add to Home Screen tip */}
-          <div className="bg-[var(--app-surface-subtle)] border border-[var(--app-border)] p-3 rounded-xl text-xs space-y-1 text-[var(--app-muted)]">
-            <div className="flex items-center gap-1.5 font-bold text-[var(--app-text)]">
-              <Info className="w-3.5 h-3.5 text-[var(--app-accent-strong)]" />
-              <span>iPhone (iOS) 使用者設定指引</span>
-            </div>
-            <p className="leading-relaxed">
-              自 iOS 16.4 起，只要在 Safari 點擊底部的「<strong>分享 ⎋</strong>」並選擇「<strong>加入主畫面 ⊞</strong>」，即可與 App Store 原生 App 一樣享有系統級鎖定螢幕橫幅通知！
-            </p>
-          </div>
-
-          {/* Email Digest toggle */}
-          <div className="flex items-center justify-between gap-3 pt-1 border-t border-[var(--app-border)]">
-            <div className="min-w-0">
-              <span className="ui-item-title text-sm text-[var(--app-text)] block">Email 晨間摘要信</span>
-              <span className="ui-meta text-xs text-[var(--app-muted)]">每日定期寄發即將到期之耗材彙整</span>
-            </div>
+          <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--app-border)]">
+            <span className="ui-item-title text-[var(--app-text)]">每日 Email 摘要</span>
             <button
               type="button"
               role="switch"
-              aria-label="切換 Email 晨間摘要信"
+              aria-label="切換每日 Email 摘要"
               aria-checked={settings.emailEnabled}
               onClick={() => handleToggleSetting('emailEnabled', !settings.emailEnabled)}
               className={`w-12 h-7 rounded-full transition-colors p-1 flex items-center shrink-0 ${
@@ -907,58 +787,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </div>
 
-      {/* 5.生活工具與版本資訊 (Quick Shortcuts) */}
-      <div className="space-y-2 pt-1">
-        <span className="ui-meta text-[var(--app-muted)] px-1 font-bold block">生活工具與版本資訊</span>
-
-        {/* Preset catalog shortcut */}
-        {onOpenPresetCatalog && (
-          <button
-            type="button"
-            onClick={onOpenPresetCatalog}
-            className="w-full app-surface border p-3.5 rounded-2xl flex items-center justify-between gap-3 text-left hover:border-[var(--app-accent)] transition-all shadow-xs group"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl app-primary-soft border flex items-center justify-center shrink-0">
-                <BookOpen className="w-4 h-4 text-[var(--app-accent-strong)]" />
-              </div>
-              <div>
-                <span className="ui-item-title text-[var(--app-text)] group-hover:text-[var(--app-accent-strong)] transition-colors block">
+      {/* 5. Quick Shortcuts */}
+      {(onOpenPresetCatalog || onOpenVersionNotice) && (
+        <div className="app-surface border rounded-2xl divide-y divide-[var(--app-border)] shadow-xs overflow-hidden">
+          {onOpenPresetCatalog && (
+            <button
+              type="button"
+              onClick={onOpenPresetCatalog}
+              className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-[var(--app-surface-subtle)]/60 transition-colors group"
+            >
+              <div className="flex items-center gap-3">
+                <BookOpen className="w-4 h-4 text-[var(--app-accent-strong)] shrink-0" />
+                <span className="ui-item-title text-[var(--app-text)] group-hover:text-[var(--app-accent-strong)] transition-colors">
                   常用耗材範本庫
                 </span>
-                <span className="ui-meta text-[var(--app-muted)] block text-xs">
-                  好市多 150 顆魚油等 30+ 款常見耗材，一鍵入庫
-                </span>
               </div>
-            </div>
-            <ChevronRight className="w-4 h-4 text-[var(--app-muted)] group-hover:text-[var(--app-text)] transition-transform group-hover:translate-x-0.5" />
-          </button>
-        )}
+              <ChevronRight className="w-4 h-4 text-[var(--app-muted)] group-hover:text-[var(--app-text)]" />
+            </button>
+          )}
 
-        {/* Version Notice / What's New shortcut */}
-        {onOpenVersionNotice && (
-          <button
-            type="button"
-            onClick={onOpenVersionNotice}
-            className="w-full app-surface border p-3.5 rounded-2xl flex items-center justify-between gap-3 text-left hover:border-[var(--app-accent)] transition-all shadow-xs group"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl app-primary-soft border flex items-center justify-center shrink-0">
-                <Sparkles className="w-4 h-4 text-[var(--app-accent-strong)]" />
-              </div>
-              <div>
-                <span className="ui-item-title text-[var(--app-text)] group-hover:text-[var(--app-accent-strong)] transition-colors block">
-                  這版新增 · 版本更新紀錄
-                </span>
-                <span className="ui-meta text-[var(--app-muted)] block text-xs">
-                  查看常用耗材庫、細緻通知與月曆時程升級亮點
+          {onOpenVersionNotice && (
+            <button
+              type="button"
+              onClick={onOpenVersionNotice}
+              className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-[var(--app-surface-subtle)]/60 transition-colors group"
+            >
+              <div className="flex items-center gap-3">
+                <Sparkles className="w-4 h-4 text-[var(--app-accent-strong)] shrink-0" />
+                <span className="ui-item-title text-[var(--app-text)] group-hover:text-[var(--app-accent-strong)] transition-colors">
+                  版本更新紀錄
                 </span>
               </div>
-            </div>
-            <ChevronRight className="w-4 h-4 text-[var(--app-muted)] group-hover:text-[var(--app-text)] transition-transform group-hover:translate-x-0.5" />
-          </button>
-        )}
-      </div>
+              <ChevronRight className="w-4 h-4 text-[var(--app-muted)] group-hover:text-[var(--app-text)]" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 6. 進階開發者串接 (Collapsed by default per UX decision) */}
       <div className="app-surface border rounded-2xl shadow-sm overflow-hidden">
@@ -1037,12 +901,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             {k.keyPrefix}
                           </code>
                         </div>
-                        <div className="flex items-center gap-2 text-[11px] text-[var(--app-muted)]">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[var(--app-muted)]">
                           <span>{k.scopes?.includes('write') ? '讀寫' : '唯讀'}</span>
-                          <span>·</span>
-                          <span>建立：{k.createdAt ? businessDate(new Date(k.createdAt)) : '-'}</span>
-                          <span>·</span>
-                          <span>{k.lastUsedAt ? `上次使用：${businessDate(new Date(k.lastUsedAt))}` : '尚未調用'}</span>
+                          <span>建立 {k.createdAt ? businessDate(new Date(k.createdAt)) : '-'}</span>
+                          <span>{k.lastUsedAt ? `上次使用 ${businessDate(new Date(k.lastUsedAt))}` : '未使用'}</span>
                         </div>
                       </div>
                     </div>
@@ -1291,16 +1153,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <AlertTriangle className="w-5 h-5 text-amber-500" />
               </div>
               <div>
-                <h3 id="created-api-key-title" className="ui-item-title text-[var(--app-text)]">API Key 已建立成功！</h3>
-                <p className="ui-meta text-[var(--app-muted)] text-xs">金鑰名稱：{createdSecret.name}</p>
+                <h3 id="created-api-key-title" className="ui-item-title text-[var(--app-text)]">API Key 已建立</h3>
+                <p className="ui-meta text-[var(--app-muted)] text-xs">{createdSecret.name}</p>
               </div>
             </div>
 
-            <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-800 dark:text-amber-300 text-xs leading-relaxed space-y-1">
-              <div className="font-bold">⚠️ 請立即複製並保存此金鑰</div>
-              <p>
-                為了安全保護，<strong>完整金鑰只會顯示這一次</strong>。關閉此視窗後您將無法再次查看完整金鑰！
-              </p>
+            <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-800 dark:text-amber-300 text-xs leading-relaxed">
+              完整金鑰只會顯示這一次，請立即複製保存。
             </div>
 
             <div className="space-y-1.5">
@@ -1317,7 +1176,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="w-full app-primary ui-button min-h-11 flex items-center justify-center gap-1.5 rounded-xl font-bold text-sm shadow-xs transition-transform active:scale-95"
               >
                 {copiedRawKey ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                <span>{copiedRawKey ? '金鑰已成功複製！' : '複製完整金鑰'}</span>
+                <span>{copiedRawKey ? '已複製' : '複製金鑰'}</span>
               </button>
             </div>
 
@@ -1330,26 +1189,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 }}
                 className="w-full app-control ui-button min-h-11 rounded-xl border font-semibold text-sm hover:border-[var(--app-accent)]"
               >
-                我已妥善儲存金鑰（關閉視窗）
+                關閉
               </button>
             </div>
           </div>
         </div>
       )}
-
-      {/* 6. Phase 2 VIP Tier Preview */}
-      <div className="app-surface-subtle border p-4 rounded-2xl flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <Crown className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
-          <div>
-            <span className="ui-item-title text-[var(--app-text)] block">VIP 簡訊通知服務 (Phase 2)</span>
-            <span className="ui-meta text-[var(--app-muted)]">耗材耗盡或緊急到期時直發簡訊</span>
-          </div>
-        </div>
-        <span className="ui-badge bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-semibold shrink-0">
-          即將推出
-        </span>
-      </div>
     </div>
   );
 };
