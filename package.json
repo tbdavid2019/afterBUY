@@ -54,7 +54,7 @@
     "overrides": {
       "cross-spawn": "7.1.1",
       "terser": "5.51.3",
-      "minimatch": "11.0.10",
+      "minimatch": "11.0.25",
       "glob": "14.0.6",
       "esbuild": "0.25.0",
       "wrangler>esbuild": "0.28.2",

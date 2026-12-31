@@ -4,6 +4,13 @@
 
 ---
 
+## 2026-12-31
+
+### Fixed
+- **minimatch 安全更新**：pnpm override 由 11.0.10 升至 11.0.25，修復 Dependabot 警示 GHSA-p9q2-3w37-w9wr。
+
+---
+
 ## 2026-12-30
 
 ### Added
