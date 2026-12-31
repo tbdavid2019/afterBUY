@@ -8,6 +8,7 @@
 
 ### Fixed
 - **minimatch 安全更新**：pnpm override 由 11.0.10 升至 11.0.25，修復 Dependabot 警示 GHSA-p9q2-3w37-w9wr。
+- **glob／ws 安全更新**：pnpm override glob 由 14.0.6 升至 15.0.14、新增 ws override 8.23.4，修復 Dependabot 新公告警示（glob #64／#65／#68／#71、ws #67／#69，development scope）。
 
 ---
 
